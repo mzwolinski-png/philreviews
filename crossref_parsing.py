@@ -1246,6 +1246,15 @@ def _parse_italic_citation(title: str):
     }
 
 
+def _strip_footnote_marks(title: str) -> str:
+    """Drop a footnote mark hung on a name or title: Philosophia Mathematica
+    deposits "Penelope Maddy∗ <i>A Plea ...</i>", and the mark became part of
+    the surname. A plain asterisk goes only from the end of a word, so a title
+    like "M*A*S*H" keeps its own."""
+    title = re.sub(r'\s?[∗†‡]+', '', title or '')
+    return re.sub(r'(?<=\w)\*+(?=\s|<|$)', '', title)
+
+
 def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = None) -> Optional[Dict]:
     """
     Auto-detect the format of a Crossref book review title and parse it.
@@ -1255,7 +1264,7 @@ def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = Non
                        needs_doi_scrape (bool)
     Or None if we can't parse it at all.
     """
-    title = _normalize(title)
+    title = _normalize(_strip_footnote_marks(title))
     title = _collapse_duplicated_citation(title)
     subtitle = _normalize(subtitle) if subtitle else ''
 
@@ -1887,7 +1896,8 @@ def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = Non
     edited_by_match = re.match(r'^(.+?),\s+edited\s+by\s+(.+?)$', stripped, re.IGNORECASE)
     if edited_by_match:
         book_title = edited_by_match.group(1).strip()
-        author_str = edited_by_match.group(2).strip()
+        author_str = re.sub(r'\s*\(review\)\s*$', '', edited_by_match.group(2),
+                            flags=re.IGNORECASE).strip()
         author_clean = re.sub(r'[,.\s]+$', '', author_str).strip()
         first, last, has_multiple = _extract_first_author(author_clean)
         if book_title and last:
@@ -2036,6 +2046,11 @@ def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = Non
         book_title = jhp_match.group(1).strip()
         author_str = jhp_match.group(2).strip()
         is_edited = bool(re.search(r'\beds?\.?\b|\beditors?\b', author_str, re.IGNORECASE))
+        # "Title ed. by A and B (review)": the marker belongs to "by", not the title
+        role = re.search(r'[,.]?\s+(eds?\.?|edited|trans\.?|translated)$', book_title, re.IGNORECASE)
+        if role:
+            book_title = book_title[:role.start()].strip()
+            is_edited = is_edited or role.group(1).lower().startswith('ed')
         author_clean = re.sub(r',?\s*\beds?\.?\s*$', '', author_str,
                               flags=re.IGNORECASE).strip().rstrip(',').strip()
         first, last, has_multiple = _extract_first_author(author_clean)
@@ -2449,6 +2464,16 @@ def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = Non
     return None
 
 
+_NAME_LOWERCASE = {
+    'de', 'van', 'von', 'der', 'den', 'di', 'da', 'del', 'della', 'du', 'la', 'le',
+    'dos', 'das', 'do', 'ten', 'ter', 'el', 'al', 'bin', 'ibn', 'y', 'e', 'i', 'zu',
+    'zur', 'zum', 'af', 'av', 'st', 'ben', 'bat', 'vom', 'het', 'des', 'los', 'las',
+    'lo', 'op', 'te', 'dem', 'ap', 'abu', 'san', 'dalla', 'degli', 'dei', 'delle',
+    'wa', 'z', 'v', 'am', 'of', 'the',
+    'and', 'et', 'with', 'ed', 'eds', 'trans', 'tr', 'jr', 'sr',
+}
+
+
 def _looks_like_author_name(text: str) -> bool:
     """
     Heuristic: does this text look like a person's name rather than a title fragment?
@@ -2470,6 +2495,18 @@ def _looks_like_author_name(text: str) -> bool:
     # NOT rejected here: it is a common leading initial (A. W. Moore, A. A.
     # Long, A. Rupert Hall).
     if words[0].lower().rstrip('.,') in {'the', 'an'}:
+        return False
+
+    # After the first word, a lowercase word in a name is a particle ("von",
+    # "de", "of" in "John of Salisbury") or a joiner ("and", "with"). Anything
+    # else is prose: "Bitcoin as Private Fiat: ..." was read as Author: Title.
+    # And no surname ends in -ism ("Existentialist Constitutivism: ...").
+    for w in words[1:]:
+        bare = w.lower().strip('.,;:()')
+        if (w[:1].islower() and bare not in _NAME_LOWERCASE
+                and not re.match(r"(?:[dl]['’]|al-|el-|'t$)", w.lower())):
+            return False
+    if any(len(w) > 5 and w.lower().strip('.,;:()').endswith(('ism', 'isms')) for w in words):
         return False
 
     # Author names are short and mostly capitalized words

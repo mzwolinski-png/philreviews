@@ -146,9 +146,52 @@ def _reviewer(note_text):
     if not m:
         m = re.match(rf"{_NAME},\s", note_text)
     if not m:
-        return "", ""
+        return _rezensierende(note_text)
     parts = re.sub(r"[.,]+$", "", m.group(1)).split()
     return " ".join(parts[:-1]), parts[-1]
+
+
+# A job title, in any case or gender: Philosoph/-in/-en, Sinologie-Professor,
+# Kunsthistorikerin, Politologe, Germanist, Strafrechtler, Kollege ...
+_ROLE = re.compile(
+    r"(?:philosoph|professor|schaftler|historiker|rechtler|log|ist|ethiker|analytiker|"
+    r"steller|herausgeber|kolleg|expert|abgeordnet|übersetzer|autor|kritiker|theolog)"
+    r"(?:e|in|en|n)?$|erin$", re.I)
+_WORD = re.compile(r"[A-ZÄÖÜ][\wäöüßé-]*$")
+# Inside a name. "zu" and "der" are ordinary words as well ("Gumbrecht zu
+# Giorgio Agambens Kritik"), so they count only straight after von/van.
+_IN_NAME = re.compile(r"(?:von|van|de|del|della|di|ter)$")
+
+
+def _rezensierende(note_text):
+    """"der rezensierende <Beruf> Vorname Nachname": the name is the tail of
+    the capitalised run that follows. German nouns are capitalised too, so the
+    run is read by length, and anything that could be read two ways is blank."""
+    m = re.search(r"\brezensierende[nrs]?\s+([^.,;:!?()\"„“]+)", note_text)
+    if not m:
+        return "", ""
+    words = m.group(1).split()
+    if len(words) > 2 and words[1] == "und":    # "Strafrechtler und Rechtsphilosoph ..."
+        words = words[2:]
+    run = []
+    for w in words:
+        if _WORD.match(w) or (run and _IN_NAME.match(w)) or (
+                run and run[-1] in ("von", "van") and w in ("der", "den", "zu")):
+            run.append(w)
+        else:
+            break
+    while run and re.fullmatch(_PART, run[-1]):
+        run.pop()
+    caps = [w for w in run if not re.fullmatch(_PART, w)]
+    if len(caps) < 3 or not _ROLE.search(caps[0]) and not caps[0].endswith("er"):
+        return "", ""                           # needs a role word and a full name
+    name = run[1:]
+    if _ROLE.search(caps[1]):                   # "Münchner Sinologie-Professor Hans van Ess"
+        name = run[2:]
+    n = len([w for w in name if not re.fullmatch(_PART, w)])
+    if n not in (2, 3) or _ROLE.search(name[0]) or re.fullmatch(_PART, name[0]):
+        return "", ""
+    return " ".join(name[:-1]), name[-1]
 
 
 def parse_book_page(html, book_url):

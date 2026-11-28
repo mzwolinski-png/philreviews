@@ -372,8 +372,13 @@ def run_integrity_check(since=None, dry_run=False):
                 changes['book_author_first_name'] = None
                 changes['book_author_last_name'] = None
 
+        # Project MUSE deposits "<Book Title> (review)": an authorless MUSE row
+        # holds the book's own title, so a name at its head is the book's
+        # subject ("Adam Smith's Marketplace of Life"), not its author.
+        verbatim_title = (r['doi'] or '').startswith('10.1353/')
+
         # --- "Author's Title" possessive format → extract author ---
-        if not author or len(author) < 2:
+        if (not author or len(author) < 2) and not verbatim_title:
             m = re.match(r"^(.+?)['\u2019]s\s+(?:\d{4}\.\s*)?(.+)", t)
             if m:
                 auth_str = m.group(1).strip()
@@ -387,7 +392,7 @@ def run_integrity_check(since=None, dry_run=False):
                     changes['book_author_last_name'] = parts[-1]
 
         # --- "Author, Title" format (Political Studies Review et al.) ---
-        if not author or len(author) < 2:
+        if (not author or len(author) < 2) and not verbatim_title:
             m = re.match(r'^([A-Z][a-zA-Z.\s]+?),\s+([A-Z].{15,})', t)
             if m:
                 auth_str = m.group(1).strip()
