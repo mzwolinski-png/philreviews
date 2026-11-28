@@ -76,6 +76,71 @@ def name_case(name: str) -> str:
     return ' '.join(word(w) for w in name.split())
 
 
+HUME_SOCIETY_INDEX = 'https://humesociety.org/hs/'
+_HUME_ROW = re.compile(
+    r"<li class=['\"]hume-article-row['\"].*?muse\.jhu\.edu/article/(\d+).*?</div>\s*([^<]*?)\s*<br",
+    re.S)
+
+
+def parse_hume_society_index(html: str) -> Dict[str, Tuple[str, str]]:
+    """{MUSE article id: (reviewer first, reviewer last)} from the Hume
+    Society's archive index, which names the author of every piece."""
+    import html as _html
+    out = {}
+    for row in re.split(r"(?=<li class=['\"]hume-article-row['\"])", html)[1:]:
+        m = _HUME_ROW.match(row.split('</li>')[0])
+        if not m:
+            continue
+        name = re.sub(r'\s+', ' ', _html.unescape(m.group(2))).strip()
+        if not name or re.search(r'\d', name):
+            continue  # front matter: the line after the title is the issue
+        suffix = re.search(r',?\s+(Jr|Sr|II|III|IV)\.?$', name)
+        if suffix:
+            name = name[:suffix.start()]
+        parts = name.split()
+        if len(parts) < 2:
+            continue
+        last = parts[-1] + (' ' + suffix.group(1) if suffix else '')
+        out[m.group(1)] = (' '.join(parts[:-1]), last)
+    return out
+
+
+def _fetch_hume_society_index() -> str:
+    r = requests.get(HUME_SOCIETY_INDEX, timeout=60,
+                     headers={'User-Agent': 'PhilReviews/1.0 (https://philreviews.org)'})
+    r.raise_for_status()
+    return r.text
+
+
+def fill_hume_studies_reviewers(records: List[Dict], fetch=None) -> int:
+    """Give Hume Studies records their reviewer, in place.
+
+    Project MUSE deposits the journal with Crossref with no author metadata at
+    all, and its own pages are closed to scripts. The Hume Society's open index
+    lists every piece with its author and MUSE article id, which is the tail of
+    the DOI (10.1353/hms.2026.a1008242). One page, fetched only when a record
+    needs it. Returns the number filled."""
+    wanted = []
+    for r in records:
+        if r.get('Publication Source') != 'Hume Studies' or r.get('Reviewer Last Name'):
+            continue
+        m = re.search(r'/hms\.\d{4}\.a(\d+)$', r.get('DOI') or '')
+        if m:
+            wanted.append((r, m.group(1)))
+    if not wanted:
+        return 0
+    try:
+        index = parse_hume_society_index((fetch or _fetch_hume_society_index)())
+    except Exception:
+        return 0
+    filled = 0
+    for r, muse_id in wanted:
+        if muse_id in index:
+            r['Reviewer First Name'], r['Reviewer Last Name'] = index[muse_id]
+            filled += 1
+    return filled
+
+
 def apply_reviews_floor(items, floor):
     """Drop items issued before a journal's `reviews_from` date.
 
@@ -1265,6 +1330,8 @@ class CrossrefReviewScraper(BaseScraper):
                 analysis_raw_items, all_records
             )
             all_records.extend(symposium_records)
+
+        fill_hume_studies_reviewers(all_records)
 
         if not skip_enrichment:
             # OpenAlex: look up book authors for Category B (have title, need author)

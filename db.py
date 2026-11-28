@@ -413,19 +413,33 @@ def _attach_doi_to_placeholder(conn, rec: dict) -> bool:
     doi = (rec.get("doi") or "").strip()
     reviewer = (rec.get("reviewer_last_name") or "").strip().lower()
     key = _title_key(rec.get("book_title"))
-    if not doi or not reviewer or len(key) < 8:
+    if not doi or len(key) < 8:
         return False
     if (rec.get("entry_type") or "review") != "review":
         return False  # symposium pieces share a title and often a contributor
-    rows = conn.execute(
-        """SELECT id, book_title, review_link FROM reviews
-           WHERE publication_source = ? AND (doi IS NULL OR doi = '')
-             AND lower(reviewer_last_name) = ?""",
-        (rec.get("publication_source", ""), reviewer),
-    ).fetchall()
+    if not reviewer:
+        # A deposit with no author metadata (Project MUSE's Hume Studies back
+        # catalogue). The reviewer cannot confirm the match, so the year has to.
+        year = (rec.get("publication_date") or "")[:4]
+        if not year.isdigit():
+            return False
+        rows = conn.execute(
+            """SELECT id, book_title, review_link FROM reviews
+               WHERE publication_source = ? AND (doi IS NULL OR doi = '')
+                 AND COALESCE(NULLIF(entry_type, ''), 'review') = 'review'
+                 AND abs(CAST(substr(publication_date, 1, 4) AS INTEGER) - ?) <= 1""",
+            (rec.get("publication_source", ""), int(year)),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """SELECT id, book_title, review_link FROM reviews
+               WHERE publication_source = ? AND (doi IS NULL OR doi = '')
+                 AND lower(reviewer_last_name) = ?""",
+            (rec.get("publication_source", ""), reviewer),
+        ).fetchall()
     matches = [r for r in rows if _title_key(r[1]) == key]
     if not matches:
-        return _held_under_another_doi(conn, rec, key, reviewer)
+        return bool(reviewer) and _held_under_another_doi(conn, rec, key, reviewer)
     if len(matches) != 1:
         return False  # ambiguous: leave both alone rather than guess
     rid, _, link = matches[0]

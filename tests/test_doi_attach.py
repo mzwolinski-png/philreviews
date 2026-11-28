@@ -160,5 +160,66 @@ class SecondDoi(unittest.TestCase):
         self.assertEqual(self.count(), 2)
 
 
+class NoReviewer(unittest.TestCase):
+    """Project MUSE re-deposited Hume Studies' back catalogue with no author
+    metadata (2026-11-28). A record without a reviewer could never attach, so
+    35 reviews already held from an index, with their reviewers, went in again."""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self._orig = real_db.DB_PATH
+        real_db.DB_PATH = os.path.join(self.tmp, "t.db")
+        real_db.init_db()
+        real_db.insert_review(hume(reviewer_first_name="Eric", reviewer_last_name="Steinberg",
+                                   review_link="https://ebsco.com/h1", doi=None))
+
+    def tearDown(self):
+        real_db.DB_PATH = self._orig
+        shutil.rmtree(self.tmp)
+
+    def all(self):
+        c = sqlite3.connect(real_db.DB_PATH)
+        return c.execute("SELECT doi, review_link, reviewer_last_name FROM reviews ORDER BY id").fetchall()
+
+    def test_an_authorless_record_attaches_to_the_one_review_we_hold(self):
+        real_db.insert_reviews([hume(doi="10.1353/hms.2011.0100",
+                                     review_link="https://doi.org/10.1353/hms.2011.0100")])
+        self.assertEqual(self.all(), [("10.1353/hms.2011.0100",
+                                       "https://doi.org/10.1353/hms.2011.0100", "Steinberg")])
+
+    def test_a_year_out_is_still_the_same_review(self):
+        """An index dates an issue by cover year, the publisher by release."""
+        real_db.insert_review(hume(doi="10.1353/hms.2011.0100", publication_date="1984-01-01",
+                                   review_link="https://doi.org/10.1353/hms.2011.0100"))
+        self.assertEqual(len(self.all()), 1)
+
+    def test_a_review_from_another_decade_is_not_the_same_review(self):
+        real_db.insert_reviews([hume(doi="10.1353/hms.2011.0100", publication_date="1999-04-01",
+                                     review_link="https://doi.org/10.1353/hms.2011.0100")])
+        self.assertEqual(len(self.all()), 2)
+
+    def test_two_candidates_are_left_alone(self):
+        real_db.insert_review(hume(reviewer_first_name="Annette", reviewer_last_name="Baier",
+                                   review_link="https://ebsco.com/h2", doi=None))
+        real_db.insert_reviews([hume(doi="10.1353/hms.2011.0100",
+                                     review_link="https://doi.org/10.1353/hms.2011.0100")])
+        self.assertEqual(len(self.all()), 3)
+
+    def test_another_journal_is_not_touched(self):
+        real_db.insert_reviews([hume(publication_source="Mind", doi="10.1093/mind/x",
+                                     review_link="https://doi.org/10.1093/mind/x")])
+        self.assertEqual(len(self.all()), 2)
+
+
+def hume(**kw):
+    base = {"publication_source": "Hume Studies",
+            "book_title": "Hume's Philosophy of Common Life",
+            "book_author_first_name": "Donald W.", "book_author_last_name": "Livingston",
+            "reviewer_first_name": "", "reviewer_last_name": "",
+            "publication_date": "1985-04-01", "access_type": "Restricted",
+            "entry_type": "review"}
+    base.update(kw)
+    return base
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -72,7 +72,8 @@ def run_crossref_delta(from_date, dry_run=False):
     """Crossref delta check across all journals since from_date."""
     log.info(f"Starting Crossref delta check (since {from_date})...")
     import requests
-    from crossref_scraper import CrossrefReviewScraper, is_book_review, _to_db_fields, apply_reviews_floor
+    from crossref_scraper import (CrossrefReviewScraper, is_book_review, _to_db_fields,
+                                  apply_reviews_floor, fill_hume_studies_reviewers)
 
     scraper = CrossrefReviewScraper()
     total_new = 0
@@ -142,6 +143,8 @@ def run_crossref_delta(from_date, dry_run=False):
             if link and db.review_link_exists(link):
                 continue
             fresh.append(extracted)
+
+        fill_hume_studies_reviewers(fresh)
 
         if journal_name in relevance_gate.JOURNAL_GUIDANCE and fresh and not dry_run:
             # Journals mostly outside philosophy: drop the plainly unrelated
