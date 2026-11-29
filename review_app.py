@@ -10,11 +10,15 @@ the user triage them whenever:
   Flag   -> stays live, your note saved to review_flags for Claude to act on
   Reject -> deleted (+ DOI excluded so it won't re-import)
 
+Rows Claude could not settle (``review_holds``) are listed first, each with its
+note and, where there is one, a proposed correction that "Apply fix" writes.
+
 On submit, decisions are applied to the local DB and synced to production in
 the background. Run:  python3 review_app.py  (then open http://localhost:8770)
 """
 
 import html
+import json
 import re
 import os
 import sqlite3
@@ -99,9 +103,71 @@ def load_pending():
     return items
 
 
-def apply_decisions(accept, reject, flags):
+_LABELS = {"book_title": "Title", "author": "Author", "reviewer": "Reviewer",
+           "publication_date": "Date", "entry_type": "Type", "symposium_group": "Symposium"}
+
+
+def _fix_lines(row, fix):
+    """(label, now, proposed) for each thing a hold's fix would change."""
+    out = []
+    name = lambda f, l: f"{f or ''} {l or ''}".strip() or "—"
+    for who, label in (("book_author", "author"), ("reviewer", "reviewer")):
+        cols = (f"{who}_first_name", f"{who}_last_name")
+        if any(c in fix for c in cols):
+            out.append((_LABELS[label], name(row[cols[0]], row[cols[1]]),
+                        name(fix.get(cols[0], row[cols[0]]), fix.get(cols[1], row[cols[1]]))))
+    for col in ("book_title", "publication_date", "entry_type", "symposium_group"):
+        if col in fix:
+            out.append((_LABELS[col], row[col] or "—", fix[col] or "—"))
+    return [t for t in out if t[1] != t[2]]
+
+
+def load_holds():
+    """Open holds whose review still exists, oldest first."""
     conn = db._connect()
     conn.row_factory = sqlite3.Row
+    rows = conn.execute(
+        "SELECT h.id AS hold_id, h.note, h.suggest, h.fix, r.* FROM review_holds h "
+        "JOIN reviews r ON r.id = h.review_id WHERE h.resolved = 0 ORDER BY h.id").fetchall()
+    conn.close()
+    items = []
+    for r in rows:
+        fix = json.loads(r["fix"]) if r["fix"] else {}
+        fix = {k: v for k, v in fix.items() if k in db.HOLD_FIX_COLUMNS}
+        changes = _fix_lines(r, fix)
+        suggest = r["suggest"] or ""
+        if suggest == "fix" and not changes:
+            suggest = ""
+        items.append({
+            "id": r["id"],
+            "title": r["book_title"] or "(no title)",
+            "author": f"{r['book_author_first_name'] or ''} {r['book_author_last_name'] or ''}".strip() or "—",
+            "reviewer": f"{r['reviewer_first_name'] or ''} {r['reviewer_last_name'] or ''}".strip() or "—",
+            "source": r["publication_source"] or "—",
+            "date": (r["publication_date"] or "")[:10],
+            "subfield": r["subfield_primary"] or "—",
+            "link": r["review_link"] or "",
+            "note": r["note"] or "",
+            "suggest": suggest,
+            "changes": changes,
+        })
+    return items
+
+
+def apply_decisions(accept, reject, flags, fixes=()):
+    conn = db._connect()
+    conn.row_factory = sqlite3.Row
+    for rid in fixes:
+        hold = conn.execute("SELECT fix FROM review_holds WHERE review_id = ? AND resolved = 0 "
+                            "ORDER BY id DESC", (rid,)).fetchone()
+        fix = json.loads(hold["fix"]) if hold and hold["fix"] else {}
+        fix = {k: v for k, v in fix.items() if k in db.HOLD_FIX_COLUMNS}
+        if fix:
+            conn.execute(f"UPDATE reviews SET {', '.join(k + ' = ?' for k in fix)} WHERE id = ?",
+                         (*fix.values(), rid))
+    decided = list(accept) + list(fixes) + [f["id"] for f in flags] + [r["id"] for r in reject]
+    conn.executemany("UPDATE review_holds SET resolved = 1 WHERE review_id = ? AND resolved = 0",
+                     [(rid,) for rid in decided])
     for rid in accept:
         conn.execute("UPDATE reviews SET reviewed = 1 WHERE id = ?", (rid,))
     for f in flags:
@@ -136,7 +202,14 @@ def apply_decisions(accept, reject, flags):
 SYNC_LOG = os.path.join(ROOT, "review_sync.log")
 
 
-def background_sync():
+_SYNC = "from deploy import sync_to_fly; sync_to_fly()"
+# an applied fix changes titles and names, which the search index and the book
+# pages only pick up on a rebuild
+_REBUILD = ("import sys; sys.path.insert(0, 'scripts'); import db, build_books; "
+            "build_books.rebuild(); db.rebuild_fts(); ")
+
+
+def background_sync(rebuild=False):
     """Sync to production in a detached subprocess (a fresh process inherits the
     LaunchAgent env and is independent of the Flask request lifecycle), logging
     the outcome to review_sync.log so failures are visible, not swallowed."""
@@ -145,7 +218,7 @@ def background_sync():
             lf.write("--- sync triggered ---\n")
             lf.flush()
             r = subprocess.run(
-                [sys.executable, "-c", "from deploy import sync_to_fly; sync_to_fly()"],
+                [sys.executable, "-c", (_REBUILD if rebuild else "") + _SYNC],
                 cwd=ROOT, capture_output=True, text=True, timeout=900)
             if r.stdout:
                 lf.write(r.stdout)
@@ -199,9 +272,14 @@ footer{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px sol
 .qcard.approve{background:#eef8f2}.qcard.reject{opacity:.55;background:#fbeceb}
 .qbtns{display:flex;gap:6px}.tg.a.on{background:var(--keep);color:#fff;border-color:var(--keep)}
 .qcard .note{display:block}
+.card.held{border-left:4px solid var(--navy)}.card.held.reject{opacity:1}.card.held.fix{background:#eef8f2}
+.why{margin-top:9px;padding:9px 11px;background:#f1f4f8;border-radius:7px;font-size:14px;white-space:pre-line}
+.chg{margin-top:8px;font-size:14px;border-collapse:collapse}.chg td{padding:2px 10px 2px 0;vertical-align:top}
+.chg .lab{color:#6b7480}.chg .was{color:var(--rej);text-decoration:line-through}.chg .now{color:var(--keep);font-weight:600}
+.tg.x.on{background:var(--keep);color:#fff;border-color:var(--keep)}.tg.sug{box-shadow:0 0 0 2px #c9d6e6}
 </style></head><body>
 <header><h1>Weekly review</h1>
-<p>{{N}} entries awaiting review. Default is <b>Keep</b>. <b>Flag</b> keeps it live and saves a note for Claude; <b>Reject</b> deletes it. Suspect entries (auto-detected) are highlighted and listed first.</p></header>
+<p>{{N}} entries awaiting review. Default is <b>Keep</b>. <b>Flag</b> keeps it live and saves a note for Claude; <b>Reject</b> deletes it. Suspect entries (auto-detected) are highlighted and listed first.{{HELD}}</p></header>
 <div id="app" class="wrap">{{BODY}}</div>
 <div id="done"><h2>✓ Submitted</h2><p id="dmsg"></p><p>Decisions applied and syncing to production. You can close this tab.</p></div>
 <footer id="ft"><span id="tally"></span><button id="go" onclick="submit()">Submit decisions</button></footer>
@@ -212,25 +290,29 @@ function qset(id,v){qdec[id]=(qdec[id]===v?undefined:v);const c=document.querySe
  c.querySelector('.a').classList.toggle('on',qdec[id]==='approve');c.querySelector('.r').classList.toggle('on',qdec[id]==='reject');}
 function set(id,v){dec[id]=v;render(id);tally();}
 function note(id,el){notes[id]=el.value;}
-function all(v){document.querySelectorAll('[data-id]').forEach(c=>{dec[c.dataset.id]=v;render(c.dataset.id);});tally();}
+function all(v){document.querySelectorAll('[data-id]:not([data-hold])').forEach(c=>{dec[c.dataset.id]=v;render(c.dataset.id);});tally();}
+function hset(id,v){if(dec[id]===v)delete dec[id];else dec[id]=v;render(id);tally();}
 function render(id){const c=document.querySelector('[data-id="'+id+'"]');const v=dec[id];
- c.classList.toggle('reject',v==='reject');c.classList.toggle('flag',v==='flag');
+ c.classList.toggle('reject',v==='reject');c.classList.toggle('flag',v==='flag');c.classList.toggle('fix',v==='fix');
+ const x=c.querySelector('.x');if(x)x.classList.toggle('on',v==='fix');
  c.querySelector('.k').classList.toggle('on',v==='keep');
  c.querySelector('.f').classList.toggle('on',v==='flag');
  c.querySelector('.r').classList.toggle('on',v==='reject');}
-function tally(){const ids=Object.keys(dec);const r=ids.filter(i=>dec[i]==='reject').length,f=ids.filter(i=>dec[i]==='flag').length;
- document.getElementById('tally').innerHTML='<span class="k">'+(ids.length-r-f)+' keep</span> · <span class="f">'+f+' flag</span> · <span class="r">'+r+' reject</span>';}
+function tally(){const ids=Object.keys(dec);const r=ids.filter(i=>dec[i]==='reject').length,f=ids.filter(i=>dec[i]==='flag').length,x=ids.filter(i=>dec[i]==='fix').length;
+ const u=[...document.querySelectorAll('[data-hold]')].filter(c=>!dec[c.dataset.id]).length;
+ document.getElementById('tally').innerHTML='<span class="k">'+(ids.length-r-f-x)+' keep</span>'+(x?' · <span class="k">'+x+' fix</span>':'')+' · <span class="f">'+f+' flag</span> · <span class="r">'+r+' reject</span>'+(u?' · '+u+' undecided (stay in the list)':'');}
 async function submit(){document.getElementById('go').disabled=true;
- const accept=[],reject=[],flags=[];
+ const accept=[],reject=[],flags=[],fixes=[];
  Object.keys(dec).forEach(i=>{const id=Number(i);
   if(dec[i]==='reject')reject.push({id:id,note:notes[i]||''});
+  else if(dec[i]==='fix')fixes.push(id);
   else if(dec[i]==='flag')flags.push({id:id,note:notes[i]||''});
   else accept.push(id);});
- const res=await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accept,reject,flags,questions:Object.keys(qdec).filter(i=>qdec[i]).map(i=>({id:Number(i),decision:qdec[i],note:qnotes[i]||''}))})});
+ const res=await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accept,reject,flags,fixes,questions:Object.keys(qdec).filter(i=>qdec[i]).map(i=>({id:Number(i),decision:qdec[i],note:qnotes[i]||''}))})});
  const j=await res.json();
  document.getElementById('app').style.display='none';document.getElementById('ft').style.display='none';
  document.getElementById('dmsg').textContent=j.message;document.getElementById('done').style.display='block';}
-document.querySelectorAll('[data-id]').forEach(c=>dec[c.dataset.id]='keep');tally();
+document.querySelectorAll('[data-id]').forEach(c=>{if(!c.dataset.hold)dec[c.dataset.id]='keep';else if(c.dataset.suggest)dec[c.dataset.id]=c.dataset.suggest;if(c.dataset.hold)render(c.dataset.id);});tally();
 </script></body></html>"""
 
 
@@ -254,10 +336,51 @@ def render_questions(qs):
     return "\n".join(out)
 
 
-def render_body(items, qs=()):
+def _linked(text):
+    """Escaped note text with bare URLs made clickable."""
+    return re.sub(r"(https?://[^\s<]+)", r'<a class="lk" href="\1" target="_blank" rel="noopener">\1</a>',
+                  html.escape(text))
+
+
+def render_holds(holds):
+    """Rows Claude left for a decision. Nothing is decided unless Claude had a
+    suggestion, which is then preselected; an undecided row stays in the list."""
+    if not holds:
+        return ""
+    out = ['<div class="sec">Left for you — rows Claude could not settle</div>']
+    for it in holds:
+        i = it["id"]
+        link = (f'<a class="lk" href="{html.escape(it["link"])}" target="_blank" rel="noopener">open ↗</a>'
+                if it["link"] else "")
+        chg = ""
+        if it["changes"]:
+            chg = '<table class="chg">' + "".join(
+                f'<tr><td class="lab">{html.escape(lab)}</td><td class="was">{html.escape(was)}</td>'
+                f'<td>→</td><td class="now">{html.escape(now)}</td></tr>'
+                for lab, was, now in it["changes"]) + "</table>"
+        sug = lambda v: " sug" if it["suggest"] == v else ""
+        fixbtn = (f'<button class="tg x{sug("fix")}" onclick="hset({i},\'fix\')">Apply fix</button>'
+                  if it["changes"] else "")
+        out.append(f'''<div class="card held" data-id="{i}" data-hold="1" data-suggest="{it['suggest']}">
+<div class="row"><div class="meta">
+<div class="title">{html.escape(it['title'])}</div>
+<div class="by">by {html.escape(it['author'])} · reviewed by {html.escape(it['reviewer'])} · {html.escape(it['date'])}</div>
+<div class="sub"><span class="badge b-src">{html.escape(it['source'])}</span><span class="badge b-sf">{html.escape(it['subfield'])}</span><span class="badge b-src">#{i}</span> {link}</div>
+</div>
+<div class="btns">{fixbtn}<button class="tg k{sug("keep")}" onclick="hset({i},'keep')">Leave as is</button>
+<button class="tg f" onclick="hset({i},'flag')">Flag</button>
+<button class="tg r{sug("reject")}" onclick="hset({i},'reject')">Reject</button></div></div>
+<div class="why">{_linked(it['note'])}</div>{chg}
+<textarea class="note" placeholder="Note for Claude (what's right / what to do)…" oninput="note({i},this)"></textarea>
+</div>''')
+    return "\n".join(out)
+
+
+def render_body(items, qs=(), holds=()):
+    head = render_questions(qs) + render_holds(holds)
     if not items:
-        return render_questions(qs) + '<div class="empty"><h2>✓ All caught up</h2><p>Nothing awaiting review.</p></div>'
-    out = [render_questions(qs), '<div class="toolbar"><button onclick="all(\'keep\')">Keep all</button>'
+        return head + ('' if holds else '<div class="empty"><h2>✓ All caught up</h2><p>Nothing awaiting review.</p></div>')
+    out = [head, '<div class="toolbar"><button onclick="all(\'keep\')">Keep all</button>'
            '<button onclick="all(\'reject\')">Reject all</button></div>']
     last = None
     for it in items:
@@ -286,8 +409,13 @@ def render_body(items, qs=()):
 
 @app.route("/")
 def index():
-    items = load_pending()
-    return PAGE.replace("{{N}}", str(len(items))).replace("{{BODY}}", render_body(items, db.pending_questions()))
+    holds = load_holds()
+    held = {h["id"] for h in holds}
+    items = [it for it in load_pending() if it["id"] not in held]
+    note = (f" <b>{len(holds)} more</b> are rows Claude left for you: each shows the question and any suggested "
+            "action is preselected (click it again to leave the row undecided)." if holds else "")
+    return (PAGE.replace("{{N}}", str(len(items))).replace("{{HELD}}", note)
+            .replace("{{BODY}}", render_body(items, db.pending_questions(), holds)))
 
 
 _ALLOWED_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
@@ -316,15 +444,17 @@ def submit():
     accept = [int(i) for i in data.get("accept", [])]
     reject = [{"id": int(x["id"]), "note": x.get("note", "")} for x in data.get("reject", [])]
     flags = [{"id": int(f["id"]), "note": f.get("note", "")} for f in data.get("flags", [])]
-    apply_decisions(accept, reject, flags)
+    fixes = [int(i) for i in data.get("fixes", [])]
+    apply_decisions(accept, reject, flags, fixes)
     qmsg = []
     for qd in data.get("questions", []):
         if qd.get("decision") in ("approve", "reject"):
             db.decide_question(int(qd["id"]), qd["decision"], qd.get("note", ""))
             qmsg.append(qd["decision"] + "d")
-    threading.Thread(target=background_sync, daemon=True).start()
+    threading.Thread(target=background_sync, args=(bool(fixes),), daemon=True).start()
     extra = f" Question of the Week: {', '.join(qmsg)}." if qmsg else ""
-    return jsonify({"message": f"{len(accept)} kept, {len(flags)} flagged, {len(reject)} rejected.{extra}"})
+    fixed = f"{len(fixes)} corrected, " if fixes else ""
+    return jsonify({"message": f"{fixed}{len(accept)} kept, {len(flags)} flagged, {len(reject)} rejected.{extra}"})
 
 
 if __name__ == "__main__":

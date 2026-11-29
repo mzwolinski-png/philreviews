@@ -160,6 +160,21 @@ CREATE TABLE IF NOT EXISTS review_flags (
 """
 
 
+# Rows Claude could not settle, queued for the review app with a note and,
+# where there is one, a proposed correction (JSON {column: value}).
+_REVIEW_HOLDS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS review_holds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id INTEGER,
+    note TEXT,
+    suggest TEXT,
+    fix TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    resolved INTEGER DEFAULT 0
+);
+"""
+
+
 _QUESTIONS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS weekly_questions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -237,6 +252,7 @@ def _migrate(conn):
     conn.executescript(_REVIEW_FLAGS_SCHEMA)
     conn.executescript(_REJECTION_LOG_SCHEMA)
     conn.executescript(_QUESTIONS_SCHEMA)
+    conn.executescript(_REVIEW_HOLDS_SCHEMA)
 
 
 def _create_indexes(conn):
@@ -1307,6 +1323,31 @@ def get_question_for_digest(day):
         r = conn.execute(f"SELECT {_Q_COLS} FROM weekly_questions WHERE status = 'approved' "
                          "AND week_of = ?", (day,)).fetchone()
     return _question_row(r)
+
+
+HOLD_FIX_COLUMNS = ("book_title", "book_author_first_name", "book_author_last_name",
+                    "reviewer_first_name", "reviewer_last_name", "publication_date",
+                    "entry_type", "symposium_group")
+
+
+def add_hold(review_id, note, suggest="", fix=None):
+    """Queue a row for the review app. ``suggest`` is the action preselected
+    there ('fix', 'keep', 'reject' or '' for none); ``fix`` the proposed values."""
+    import json
+    if suggest not in ("", "fix", "keep", "reject"):
+        raise ValueError(f"unknown suggestion {suggest!r}")
+    bad = set(fix or ()) - set(HOLD_FIX_COLUMNS)
+    if bad:
+        raise ValueError(f"not correctable from a hold: {sorted(bad)}")
+    if suggest == "fix" and not fix:
+        raise ValueError("a suggested fix needs its values")
+    with _connect() as conn:
+        conn.execute("UPDATE review_holds SET resolved = 1 WHERE review_id = ? AND resolved = 0",
+                     (review_id,))
+        cur = conn.execute(
+            "INSERT INTO review_holds (review_id, note, suggest, fix) VALUES (?, ?, ?, ?)",
+            (review_id, note, suggest, json.dumps(fix) if fix else None))
+        return cur.lastrowid
 
 
 def pending_questions():
