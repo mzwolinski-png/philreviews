@@ -61,22 +61,29 @@ _RELOAD_SCRIPT = ("import base64; exec(base64.b64decode('%s'))"
 
 def _site_serves(wait=45):
     """True once the live site reports the uploaded database's review count."""
-    import json
-    import urllib.request
+    # requests, not urllib: it carries its own CA bundle. The python.org 3.15
+    # build has none for the standard library, so urllib failed on the
+    # certificate here, silently, and every sync run under that interpreter
+    # went on to restart the app (2026-11-29).
+    import requests
     try:
         db.invalidate_caches()
         expected = db._get_total_count()
-    except Exception:
+    except Exception as e:
+        log.warning(f"Live check skipped, local count unavailable: {e}")
         return False
+    why = "no answer"
     deadline = time.time() + wait
     while time.time() < deadline:
         try:
-            with urllib.request.urlopen("https://philreviews.org/health", timeout=10) as r:
-                if json.load(r).get("reviews") == expected:
-                    return True
-        except Exception:
-            pass
+            got = requests.get("https://philreviews.org/health", timeout=10).json().get("reviews")
+            if got == expected:
+                return True
+            why = f"site reports {got} reviews, uploaded database has {expected}"
+        except Exception as e:
+            why = f"could not ask the site ({type(e).__name__}: {e})"
         time.sleep(3)
+    log.warning(f"Live check failed: {why}")
     return False
 
 

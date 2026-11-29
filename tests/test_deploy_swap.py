@@ -9,6 +9,7 @@ import inspect
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import deploy  # noqa: E402
@@ -48,6 +49,47 @@ class UploadStaysOffTheVolume(unittest.TestCase):
         src = inspect.getsource(deploy)
         self.assertIn("UNPACK_OK", src)
         self.assertIn("Could not unpack", src)
+
+
+class LiveCheck(unittest.TestCase):
+    """2026-11-29: every sync run by hand restarted the app. The check asked
+    the site for its count through urllib, which on the python.org 3.15 build
+    has no CA bundle, so it failed on the certificate, said nothing, and the
+    sync took that for a site still on the old database."""
+    def setUp(self):
+        self.patches = [
+            mock.patch.object(deploy.db, "invalidate_caches"),
+            mock.patch.object(deploy.db, "_get_total_count", return_value=1234),
+            mock.patch.object(deploy.time, "sleep"),
+            # the 3.15 failure, whichever interpreter runs the tests
+            mock.patch("urllib.request.urlopen",
+                       side_effect=OSError("certificate verify failed")),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_the_check_does_not_depend_on_the_system_certificates(self):
+        answer = mock.Mock(**{"json.return_value": {"reviews": 1234}})
+        with mock.patch("requests.get", return_value=answer):
+            self.assertTrue(deploy._site_serves(wait=0.2))
+
+    def test_a_stale_site_is_reported_with_both_counts(self):
+        answer = mock.Mock(**{"json.return_value": {"reviews": 1200}})
+        with mock.patch("requests.get", return_value=answer), \
+                self.assertLogs(deploy.log, "WARNING") as logs:
+            self.assertFalse(deploy._site_serves(wait=0.2))
+        self.assertIn("1200", logs.output[-1])
+        self.assertIn("1234", logs.output[-1])
+
+    def test_a_check_that_cannot_reach_the_site_says_why(self):
+        with mock.patch("requests.get", side_effect=OSError("certificate verify failed")), \
+                self.assertLogs(deploy.log, "WARNING") as logs:
+            self.assertFalse(deploy._site_serves(wait=0.2))
+        self.assertIn("certificate verify failed", logs.output[-1])
 
 
 if __name__ == "__main__":
