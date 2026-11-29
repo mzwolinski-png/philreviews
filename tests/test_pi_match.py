@@ -57,11 +57,19 @@ class FindMatch(unittest.TestCase):
         self.assertEqual(self.match(record(pub_date='2011-01-01'), held()), 1)
 
     def test_surname_variants_are_the_same_reviewer(self):
-        for ours, theirs in (('Lienhard, S.J.', 'Lienhard'), ('Cosker-Rowland', 'Rowland'),
+        for ours, theirs in (('Lienhard, S.J.', 'Lienhard'), ('Cosker-Rowland', 'Rowland'), ('King\u2010Farlow', 'Farlow'),
                              ('Nys', 'De Nys'), ('García Rodríguez', 'Garcia Rodriguez'),
                              ('Hitiinger', 'Hittinger')):
             self.assertEqual(self.match(record(reviewer_last=theirs),
                                         held(reviewer_last_name=ours)), 1, (ours, theirs))
+
+    def test_a_notice_signed_with_initials_is_its_reviewers(self):
+        """The Review of Metaphysics signed its short notices 'J. M. V.'."""
+        initials = held(reviewer_first_name='J. M.', reviewer_last_name='V.')
+        self.assertEqual(self.match(record(reviewer_first='Joseph Michael', reviewer_last='Vertin'), initials), 1)
+        self.assertEqual(self.match(record(reviewer_first='Joseph', reviewer_last='Vertin'), initials), 1)
+        self.assertIsNone(self.match(record(reviewer_first='Harold A', reviewer_last='Durfee'), initials))
+        self.assertIsNone(self.match(record(reviewer_first='John', reviewer_last='Mavrodes'), initials))
 
     def test_a_surname_inside_another_is_not_the_same_reviewer(self):
         for ours, theirs in (('Chang', 'Chan'), ('Mullis', 'Li'), ('Madigan', 'Gan')):

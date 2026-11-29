@@ -516,8 +516,26 @@ _SURNAME_PARTICLES = frozenset(
 
 
 def _surname_words(name):
-    n = unicodedata.normalize('NFKD', name or '').encode('ascii', 'ignore').decode().lower()
-    return {w for w in re.split(r'[^a-z]+', n) if w}
+    # anything that is not a letter separates words, including the Unicode
+    # hyphen Crossref deposits in 'King\u2010Farlow'; accents are dropped
+    n = ''.join(ch if ch.isalpha() else '' if unicodedata.combining(ch) else ' '
+                for ch in unicodedata.normalize('NFKD', name or ''))
+    return {w for w in n.encode('ascii', 'ignore').decode().lower().split() if w}
+
+
+def _name_words(first, last):
+    n = unicodedata.normalize('NFKD', f"{first or ''} {last or ''}").encode('ascii', 'ignore').decode()
+    return [w for w in re.split(r'[^a-z]+', n.lower()) if w]
+
+
+def _initials_fit(initials, words):
+    """'jmv' is Joseph Michael Vertin, and Joseph Vertin; not John Mavrodes."""
+    full = ''.join(w[0] for w in words)
+    short, long_ = sorted((initials, full), key=len)
+    if not short or short[0] != long_[0] or short[-1] != long_[-1]:
+        return False
+    rest = iter(long_)
+    return all(ch in rest for ch in short)
 
 
 def _same_reviewer(last_a, first_a, last_b, first_b):
@@ -525,7 +543,12 @@ def _same_reviewer(last_a, first_a, last_b, first_b):
     and spacing are folded; one a fuller form of the other ('Rowland' /
     'Cosker-Rowland', 'Lienhard' / 'Lienhard, S.J.'); or a letter or two apart
     with the same first initial ('Hittinger' / 'Hitiinger'). Whole words only:
-    Chan is not Chang, Gan is not Madigan."""
+    Chan is not Chang, Gan is not Madigan. A name given as initials alone
+    ('J. M. V.') is whoever those initials fit."""
+    na, nb = _name_words(first_a, last_a), _name_words(first_b, last_b)
+    bare_a, bare_b = (len(n) >= 2 and all(len(w) == 1 for w in n) for n in (na, nb))
+    if bare_a != bare_b:
+        return _initials_fit(''.join(na if bare_a else nb), nb if bare_a else na)
     a, b = _fold_name(last_a), _fold_name(last_b)
     if a == b:
         return True
