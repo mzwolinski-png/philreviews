@@ -65,6 +65,20 @@ class PickCrossrefMatch(unittest.TestCase):
                                     title='Probability'))
 
 
+    def test_shared_stopwords_do_not_make_titles_agree(self):
+        # 'The Concept of Probability' / 'The Concept of Justice' share 3 of 4 words
+        self.assertIsNone(self.pick([item('10.1/x', 'The Concept of Justice', '101', '395')],
+                                    title='The Concept of Probability'))
+
+    def test_reworded_title_still_agrees(self):
+        self.assertEqual(self.pick([item('10.1/x', 'Moral Education: Theory and Practice', '101', '395')],
+                                   title='Moral Education in Theory and Practice'), '10.1/x')
+
+    def test_journal_names_compare_without_accents(self):
+        it = item('10.1/x', 'The Sweep of Probability', '101', '395', journal='Nous')
+        self.assertEqual(self.pick([it], journal_name='Noûs', issn_filtered=False), '10.1/x')
+
+
 class DoiHolder(unittest.TestCase):
     def setUp(self):
         self.conn = sqlite3.connect(':memory:')

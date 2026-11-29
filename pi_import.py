@@ -764,7 +764,8 @@ def _fold_name(s):
 
 
 def _journal_key(name):
-    n = re.sub(r'<[^>]+>', '', name or '').lower().replace('&', 'and')
+    n = unicodedata.normalize('NFKD', name or '').encode('ascii', 'ignore').decode()
+    n = re.sub(r'<[^>]+>', '', n).lower().replace('&', 'and')
     n = re.sub(r'^the\s+', '', n.strip())
     return re.sub(r'[^a-z0-9]', '', n)
 
@@ -772,6 +773,11 @@ def _journal_key(name):
 def _first_page(page):
     m = re.match(r'\s*([A-Za-z]?\d+)', page or '')
     return m.group(1).lower() if m else ''
+
+
+_TITLE_STOPWORDS = frozenset(
+    'a an the of and or in on to for from by with at as its his her their is are '
+    'de la le les du des et der die das und von zur zum el los las y del di e il'.split())
 
 
 def _titles_agree(a, b):
@@ -787,8 +793,11 @@ def _titles_agree(a, b):
     short, long_ = sorted((a, b), key=len)
     if short in long_ and (len(short.split()) >= 3 or len(short) * 2 >= len(long_)):
         return True
-    aw, bw = set(a.split()), set(b.split())
-    return len(aw & bw) / max(len(aw), len(bw)) >= 0.7 and len(aw) >= 3
+    # Reworded titles: most of the content words in common. Function words
+    # don't count ('The Concept of Probability' is not 'The Concept of Justice').
+    aw, bw = set(a.split()) - _TITLE_STOPWORDS, set(b.split()) - _TITLE_STOPWORDS
+    shared = len(aw & bw)
+    return shared >= 3 and shared / max(len(aw), len(bw)) >= 0.7
 
 
 def _pick_crossref_match(items, title, volume='', page_start='', reviewer_last='',
