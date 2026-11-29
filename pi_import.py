@@ -23,6 +23,7 @@ import csv
 import glob
 import os
 import re
+import unicodedata
 import sqlite3
 import sys
 import time
@@ -640,17 +641,20 @@ def stage_resolve(dry_run=False):
                 session, crossref_email,
                 row['book_title'], row['issn'],
                 row['volume'], row['issue'], row['page_start'],
-                row['journal_name'],
+                row['journal_name'], row['reviewer_last'],
             )
+
+        # A DOI held by a different reviewer's row belongs to that piece (a
+        # sibling review, a reply, another journal's review of the same book),
+        # not to this one: keep the review and fall back to its plink.
+        holder = _doi_holder(conn, doi, row['reviewer_last']) if doi else None
+        if holder == 'other':
+            doi = None
 
         if doi:
             resolved_dois += 1
             review_url = f"https://doi.org/{doi}"
-            # Check if this DOI already exists in the DB
-            existing = conn.execute(
-                "SELECT 1 FROM reviews WHERE doi = ? LIMIT 1", (doi,)
-            ).fetchone()
-            if existing:
+            if holder == 'same':
                 # Already in DB — mark as matched (we missed it in stage 2)
                 skipped_dupe += 1
                 conn.execute(
@@ -754,7 +758,100 @@ def _print_resolve_progress(i, total, inserted, resolved, skipped):
     print(f"  [{i}/{total} ({pct:.1f}%)] inserted={inserted} doi_resolved={resolved} skipped_dupe={skipped}")
 
 
-def _resolve_doi_crossref(session, email, title, issn, volume, issue, page_start, journal_name):
+def _fold_name(s):
+    s = unicodedata.normalize('NFKD', s or '').encode('ascii', 'ignore').decode()
+    return re.sub(r'[^a-z]', '', s.lower())
+
+
+def _journal_key(name):
+    n = re.sub(r'<[^>]+>', '', name or '').lower().replace('&', 'and')
+    n = re.sub(r'^the\s+', '', n.strip())
+    return re.sub(r'[^a-z0-9]', '', n)
+
+
+def _first_page(page):
+    m = re.match(r'\s*([A-Za-z]?\d+)', page or '')
+    return m.group(1).lower() if m else ''
+
+
+def _titles_agree(a, b):
+    """Normalized titles are the same work: equal, same first 40 characters,
+    or one inside the other when the shorter is substantial (a one-word title
+    sits inside far too many longer ones)."""
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    if a[:40] == b[:40] and len(a) >= 10:
+        return True
+    short, long_ = sorted((a, b), key=len)
+    if short in long_ and (len(short.split()) >= 3 or len(short) * 2 >= len(long_)):
+        return True
+    aw, bw = set(a.split()), set(b.split())
+    return len(aw & bw) / max(len(aw), len(bw)) >= 0.7 and len(aw) >= 3
+
+
+def _pick_crossref_match(items, title, volume='', page_start='', reviewer_last='',
+                         journal_name='', issn_filtered=True):
+    """Choose the Crossref record that is this review, or None.
+
+    A matching title is never enough: the same title is carried by the book
+    itself, by other journals' reviews of it, and by replies and sibling
+    reviews in the same issue. The record must be a journal article, must not
+    contradict the volume, first page or reviewer we know, and must agree
+    with at least one of them."""
+    title_norm = normalize_title_for_match(title or '')
+    want_journal = _journal_key(journal_name)
+    want_page = _first_page(str(page_start or ''))
+    want_vol = str(volume or '').strip()
+    want_rev = _fold_name(reviewer_last)
+    best, best_score = None, 0
+    for item in items or []:
+        if item.get('type') and item['type'] != 'journal-article':
+            continue
+        if not _titles_agree(title_norm, normalize_title_for_match((item.get('title') or [''])[0] or '')):
+            continue
+        if not issn_filtered:
+            containers = {_journal_key(c) for c in (item.get('container-title') or [])}
+            if not want_journal or want_journal not in containers:
+                continue
+        score = 0
+        item_vol = str(item.get('volume') or '').strip()
+        if want_vol and item_vol:
+            if want_vol != item_vol:
+                continue
+            score += 1
+        item_page = _first_page(item.get('page') or '')
+        if want_page and item_page:
+            if want_page != item_page:
+                continue
+            score += 2
+        families = {_fold_name(a.get('family')) for a in (item.get('author') or [])} - {''}
+        if want_rev and families:
+            if want_rev not in families:
+                continue
+            score += 2
+        if score > best_score:
+            best, best_score = item.get('DOI'), score
+    return best
+
+
+def _doi_holder(conn, doi, reviewer_last):
+    """Who holds this DOI in the index: None (nobody), 'same' (this review, or
+    we can't tell), or 'other' (a row by a different reviewer)."""
+    rows = conn.execute("SELECT reviewer_last_name FROM reviews WHERE doi = ?", (doi,)).fetchall()
+    if not rows:
+        return None
+    want = _fold_name(reviewer_last)
+    for r in rows:
+        have = _fold_name(r[0])
+        if not want or not have or want == have:
+            return 'same'
+    return 'other'
+
+
+def _resolve_doi_crossref(session, email, title, issn, volume, issue, page_start, journal_name,
+                          reviewer_last=''):
     """
     Try to find a DOI for this review via Crossref API.
     Returns DOI string or None.
@@ -767,11 +864,13 @@ def _resolve_doi_crossref(session, email, title, issn, volume, issue, page_start
         'rows': 5,
         'mailto': email,
     }
+    issn_filtered = False
     if issn:
         # Use first ISSN if multiple
         first_issn = issn.split(';')[0].strip().split(',')[0].strip()
         if first_issn:
             params['filter'] = f'issn:{first_issn}'
+            issn_filtered = True
 
     try:
         resp = session.get(
@@ -789,59 +888,8 @@ def _resolve_doi_crossref(session, email, title, issn, volume, issue, page_start
     except Exception:
         return None
 
-    if not items:
-        return None
-
-    # Score each candidate
-    title_norm = normalize_title_for_match(title)
-    best_doi = None
-    best_score = 0
-
-    for item in items:
-        item_title = (item.get('title', ['']) or [''])[0]
-        item_title_norm = normalize_title_for_match(item_title)
-
-        score = 0
-
-        # Title similarity
-        if title_norm and item_title_norm:
-            if title_norm == item_title_norm:
-                score += 10
-            elif title_norm[:40] == item_title_norm[:40] and len(title_norm) >= 10:
-                score += 7
-            elif title_norm in item_title_norm or item_title_norm in title_norm:
-                score += 6
-            else:
-                # Word overlap
-                t_words = set(title_norm.split())
-                i_words = set(item_title_norm.split())
-                if t_words and i_words:
-                    overlap = len(t_words & i_words) / max(len(t_words), len(i_words))
-                    if overlap >= 0.7:
-                        score += 5
-                    else:
-                        continue
-                else:
-                    continue
-
-        # Volume match
-        item_vol = item.get('volume', '')
-        if volume and item_vol and volume == item_vol:
-            score += 2
-
-        # Page match
-        item_page = item.get('page', '')
-        if page_start and item_page and page_start in item_page:
-            score += 2
-
-        if score > best_score:
-            best_score = score
-            best_doi = item.get('DOI')
-
-    if best_score >= 7 and best_doi:
-        return best_doi
-
-    return None
+    return _pick_crossref_match(items, title, volume, page_start, reviewer_last,
+                                journal_name, issn_filtered)
 
 
 # ---------------------------------------------------------------------------
