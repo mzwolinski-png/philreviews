@@ -20,6 +20,7 @@ Usage:
 
 import argparse
 import csv
+import difflib
 import glob
 import os
 import re
@@ -455,90 +456,42 @@ def stage_match():
         "FROM reviews"
     ).fetchall()
 
-    # Index by publication_source (lowercased) for fast lookup
-    review_index = {}
-    for r in reviews:
-        src = (r['publication_source'] or '').lower()
-        if src not in review_index:
-            review_index[src] = []
-        review_index[src].append(dict(r))
-
+    review_index = _index_reviews(reviews)
     print(f"Indexed {len(reviews)} existing reviews across {len(review_index)} journals")
 
     matched = 0
     unmatched = 0
     corrections = 0
     batch_size = 500
+    decisions = []
 
     for i, row in enumerate(pending):
         row = dict(row)
-        journal_lower = (row['journal_name'] or '').lower()
-
-        # Skip if journal is in the exclude list (different journal, same normalized name)
+        # A distinct journal that shares a normalized name with one of ours:
+        # never matched, always imported as new.
         if row['journal_name_raw'] in PI_JOURNAL_EXCLUDE_MAP:
-            # These are distinct journals that shouldn't match our DB entries
-            # but we still want to import them as new entries
-            conn.execute(
-                "UPDATE pi_staging SET status = 'unmatched' WHERE id = ?",
-                (row['id'],)
-            )
-            unmatched += 1
-            if (i + 1) % batch_size == 0:
-                conn.commit()
-                print(f"  Processed {i + 1}/{len(pending)} ({matched} matched, {unmatched} unmatched)...")
+            decisions.append((row, None, False))
             continue
 
-        candidates = review_index.get(journal_lower, [])
-        best_match = None
-        best_score = 0
+        found, unsigned = _find_match(row, _candidates(review_index, row))
+        decisions.append((row, found, unsigned))
 
-        if candidates:
-            pi_title_norm = normalize_title_for_match(row['book_title'])
-            pi_title_40 = pi_title_norm[:40]
+    # A held review with no reviewer can be one import record's review, not
+    # several: when reviewers disagree over it, none of them is dropped.
+    claims = {}
+    for row, found, unsigned in decisions:
+        if found and unsigned:
+            claims.setdefault(found['id'], set()).add(_fold_name(row['reviewer_last']))
+    contested = {rid for rid, who in claims.items() if len(who) > 1}
 
-            for cand in candidates:
-                cand_title_norm = normalize_title_for_match(cand['book_title'] or '')
-                score = 0
-
-                # Title matching
-                if pi_title_norm and cand_title_norm:
-                    if pi_title_norm == cand_title_norm:
-                        score += 10
-                    elif pi_title_norm in cand_title_norm or cand_title_norm in pi_title_norm:
-                        score += 7
-                    elif pi_title_40 and cand_title_norm[:40] == pi_title_40:
-                        score += 5
-                    else:
-                        continue  # No title match at all, skip
-
-                # Author last name match
-                if (row['book_author_last'] and cand['book_author_last_name']
-                        and row['book_author_last'].lower() == cand['book_author_last_name'].lower()):
-                    score += 3
-
-                # Year proximity
-                pi_year = row['pub_date'][:4] if row['pub_date'] else ''
-                cand_year = (cand['publication_date'] or '')[:4]
-                if pi_year and cand_year:
-                    try:
-                        if abs(int(pi_year) - int(cand_year)) <= 1:
-                            score += 2
-                    except ValueError:
-                        pass
-
-                if score > best_score:
-                    best_score = score
-                    best_match = cand
-
-        if best_score >= 7 and best_match:
+    for i, (row, found, unsigned) in enumerate(decisions):
+        if found and not (unsigned and found['id'] in contested):
             matched += 1
             conn.execute(
                 "UPDATE pi_staging SET status = 'matched', match_id = ? WHERE id = ?",
-                (best_match['id'], row['id'])
+                (found['id'], row['id'])
             )
-
-            # Apply corrections: fill gaps or correct names in the DB
-            corrections += _apply_corrections(conn, row, best_match)
+            corrections += _apply_corrections(conn, row, found)
         else:
             unmatched += 1
             conn.execute(
@@ -548,54 +501,134 @@ def stage_match():
 
         if (i + 1) % batch_size == 0:
             conn.commit()
-            print(f"  Processed {i + 1}/{len(pending)} ({matched} matched, {unmatched} unmatched, {corrections} corrections)...")
+            print(f"  Processed {i + 1}/{len(decisions)} ({matched} matched, {unmatched} unmatched, {corrections} names filled)...")
 
     conn.commit()
     conn.close()
 
-    print(f"\nMatch complete: {matched} matched, {unmatched} unmatched, {corrections} corrections applied")
+    print(f"\nMatch complete: {matched} matched, {unmatched} unmatched, {corrections} held rows had a blank name filled")
     _print_status_counts()
 
 
+_SURNAME_PARTICLES = frozenset(
+    'de la le du di da del della dos das los las van von der den ten ter zu the '
+    'jr sr ii iii sj op osb ofm csc rsm'.split())
+
+
+def _surname_words(name):
+    n = unicodedata.normalize('NFKD', name or '').encode('ascii', 'ignore').decode().lower()
+    return {w for w in re.split(r'[^a-z]+', n) if w}
+
+
+def _same_reviewer(last_a, first_a, last_b, first_b):
+    """Two non-blank surnames belong to one person: equal once accents, case
+    and spacing are folded; one a fuller form of the other ('Rowland' /
+    'Cosker-Rowland', 'Lienhard' / 'Lienhard, S.J.'); or a letter or two apart
+    with the same first initial ('Hittinger' / 'Hitiinger'). Whole words only:
+    Chan is not Chang, Gan is not Madigan."""
+    a, b = _fold_name(last_a), _fold_name(last_b)
+    if a == b:
+        return True
+    wa, wb = _surname_words(last_a), _surname_words(last_b)
+    if (wa <= wb or wb <= wa) and any(len(w) >= 3 for w in (wa & wb) - _SURNAME_PARTICLES):
+        return True
+    ia, ib = _fold_name(first_a)[:1], _fold_name(first_b)[:1]
+    return (min(len(a), len(b)) >= 6 and ia and ia == ib
+            and difflib.SequenceMatcher(None, a, b).ratio() >= 0.8)
+
+
+def _index_reviews(reviews):
+    """Held reviews by journal (lowercased), then by year (None if undated)."""
+    index = {}
+    for r in reviews:
+        r = dict(r)
+        by_year = index.setdefault((r['publication_source'] or '').lower(), {})
+        by_year.setdefault(_year(r['publication_date']), []).append(r)
+    return index
+
+
+def _candidates(index, row):
+    """Held reviews in the record's journal near enough in date to be it:
+    _find_match allows two years, and an undated row is always a candidate.
+    Comparing every record with a whole journal's run took minutes."""
+    by_year = index.get((row['journal_name'] or '').lower(), {})
+    year = _year(row['pub_date'])
+    if year is None:
+        return [r for rows in by_year.values() for r in rows]
+    return [r for y in (None, *range(year - 2, year + 3)) for r in by_year.get(y, ())]
+
+
+def _year(date):
+    m = re.match(r'\d{4}', date or '')
+    return int(m.group()) if m else None
+
+
+def _find_match(row, candidates):
+    """The held review this import record is, or None. Second value: True when
+    that row has no reviewer and the record would supply one.
+
+    Same journal (the caller's candidates), the same work by _titles_agree,
+    and nothing that says it is another review of it: a different reviewer,
+    or a date too far off. Journal and title alone used to be enough, with a
+    title counted as matching when it sat anywhere inside the other, so a held
+    row called "Ethics" took in every import record with the word in its
+    title (2026-11-29)."""
+    title = normalize_title_for_match(row['book_title'] or '')
+    year = _year(row['pub_date'])
+    best, best_rank = None, None
+    for cand in candidates:
+        cand_title = normalize_title_for_match(cand['book_title'] or '')
+        if not _titles_agree(title, cand_title):
+            continue
+        cand_year = _year(cand['publication_date'])
+        gap = abs(year - cand_year) if year and cand_year else None
+        signed = bool(_fold_name(row['reviewer_last']) and _fold_name(cand['reviewer_last_name']))
+        if signed:
+            if not _same_reviewer(row['reviewer_last'], row['reviewer_first'],
+                                  cand['reviewer_last_name'], cand['reviewer_first_name']):
+                continue
+            # the index dates by cover year, a publisher by release
+            if gap is not None and gap > 2:
+                continue
+        elif gap is None or gap > 1:
+            # no reviewer to compare: the date has to carry it
+            continue
+        rank = (signed, title == cand_title, -(gap or 0))
+        if best_rank is None or rank > best_rank:
+            best, best_rank = cand, rank
+    unsigned = bool(best and not _fold_name(best['reviewer_last_name'])
+                    and _fold_name(row['reviewer_last']))
+    return best, unsigned
+
+
 def _apply_corrections(conn, pi_row, db_row) -> int:
-    """Compare PI data with DB data and apply corrections. Returns count of corrections.
+    """Fill names the held row lacks. Returns 1 if anything was filled.
 
-    Prefers PI data for names (overwrites, not just gap-filling).
-    Preserves symposia classifications (entry_type, symposium_group)
-    and bracket labels in book_title ([Précis], [Author's Reply]).
-    """
+    A name already held is never replaced. This used to prefer the import's
+    reviewer and book author outright: on a wrong match that rewrote the held
+    review into a different one, and on a right one it swapped a good name
+    for the import's spelling of it (2026-11-29). Titles, entry_type and
+    symposium_group are not touched either."""
     updates = {}
-    corrections = 0
-
-    # Overwrite reviewer with PI data (prefer PI names)
-    if pi_row['reviewer_last']:
-        db_rev = (db_row['reviewer_last_name'] or '').strip()
-        pi_rev = pi_row['reviewer_last'].strip()
-        if not db_rev or db_rev != pi_rev:
-            updates['reviewer_first_name'] = pi_row['reviewer_first']
-            updates['reviewer_last_name'] = pi_row['reviewer_last']
-
-    # Overwrite book author with PI data (prefer PI names)
-    if pi_row['book_author_last']:
-        db_auth = (db_row['book_author_last_name'] or '').strip()
-        pi_auth = pi_row['book_author_last'].strip()
-        if not db_auth or db_auth != pi_auth:
-            updates['book_author_first_name'] = pi_row['book_author_first']
-            updates['book_author_last_name'] = pi_row['book_author_last']
-
-    # NOTE: We do NOT update book_title (preserves [Précis]/[Author's Reply] labels),
-    # entry_type (preserves 'symposium'), or symposium_group.
+    for last_col, first_col, pi_last, pi_first in (
+            ('reviewer_last_name', 'reviewer_first_name', 'reviewer_last', 'reviewer_first'),
+            ('book_author_last_name', 'book_author_first_name', 'book_author_last', 'book_author_first')):
+        new_last = (pi_row[pi_last] or '').strip()
+        new_first = (pi_row[pi_first] or '').strip()
+        have_last = (db_row[last_col] or '').strip()
+        have_first = (db_row[first_col] or '').strip()
+        if not new_last:
+            continue
+        if not have_last:
+            updates[last_col], updates[first_col] = new_last, new_first
+        elif not have_first and new_first and _fold_name(have_last) == _fold_name(new_last):
+            updates[first_col] = new_first
 
     if updates:
         set_clause = ', '.join(f"{k} = ?" for k in updates)
-        values = list(updates.values()) + [db_row['id']]
-        conn.execute(
-            f"UPDATE reviews SET {set_clause} WHERE id = ?",
-            values,
-        )
-        corrections = 1
-
-    return corrections
+        conn.execute(f"UPDATE reviews SET {set_clause} WHERE id = ?",
+                     list(updates.values()) + [db_row['id']])
+    return 1 if updates else 0
 
 
 # ---------------------------------------------------------------------------
