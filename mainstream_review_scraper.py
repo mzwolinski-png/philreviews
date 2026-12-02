@@ -895,6 +895,9 @@ class NYTSearcher:
             if resp.status_code == 403:
                 print("  NYT: quota exceeded (403)")
                 return None  # Sentinel: quota exceeded
+            if resp.status_code == 401:
+                print("  NYT: key rejected (401)")
+                return None  # Sentinel: the key is gone, every query will fail
 
             resp.raise_for_status()
             data = resp.json()

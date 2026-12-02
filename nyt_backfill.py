@@ -33,14 +33,23 @@ API_URL = "https://api.nytimes.com/svc/search/v2/articlesearch.json"
 FQ = 'typeOfMaterials:Review AND section.name:Books'
 UA = "PhilReviews/2.0 (mailto:mzwolinski@sandiego.edu)"
 PAGE_DELAY = 7  # NYT free tier ~5-10 req/min
+MAX_RETRIES = 5  # tries in a row on one page before the walk gives up
 
 
 def fetch_reviews(api_key, begin_date=None, end_date=None, max_pages=100):
-    """Page Article Search (max 100 pages = 1000 docs per query window)."""
-    out, page = [], 0
+    """Page Article Search (max 100 pages = 1000 docs per query window).
+
+    Returns what was fetched before the API stopped answering: a rejected key
+    (401) ends the walk at once, and any other failure after MAX_RETRIES tries
+    in a row on one page.
+    """
+    out, page, failures = [], 0, 0
     sess = requests.Session()
     sess.headers.update({"User-Agent": UA})
     while page < min(max_pages, 100):
+        if failures >= MAX_RETRIES:
+            print(f"  nyt api: gave up on page {page} after {failures} tries")
+            break
         params = {"api-key": api_key, "fq": FQ, "sort": "newest", "page": page}
         if begin_date:
             params["begin_date"] = begin_date
@@ -48,12 +57,18 @@ def fetch_reviews(api_key, begin_date=None, end_date=None, max_pages=100):
             params["end_date"] = end_date
         try:
             r = sess.get(API_URL, params=params, timeout=30)
+            if r.status_code == 401:
+                print("  nyt api: key rejected (401); the Times retires its "
+                      "developer keys from 4 January 2027")
+                break
             if r.status_code in (429, 403):
-                time.sleep(30); continue
+                failures += 1; time.sleep(30); continue
             r.raise_for_status()
             resp = r.json().get("response", {})
         except requests.RequestException as e:
+            failures += 1
             print(f"  nyt api error page {page}: {e}"); time.sleep(10); continue
+        failures = 0
         docs = resp.get("docs") or []
         if page == 0:
             print(f"  NYT: {resp.get('metadata', {}).get('hits', 0)} review hits in window")
