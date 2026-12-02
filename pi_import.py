@@ -298,6 +298,7 @@ CREATE TABLE IF NOT EXISTS pi_staging (
 );
 CREATE INDEX IF NOT EXISTS idx_pi_status ON pi_staging(status);
 CREATE INDEX IF NOT EXISTS idx_pi_journal ON pi_staging(journal_name);
+CREATE INDEX IF NOT EXISTS idx_pi_review_url ON pi_staging(review_url_resolved);
 """
 
 

@@ -615,6 +615,9 @@
       if (expanded) {
         html += '<tr class="detail-row"><td colspan="5"><div class="detail-content">';
         if (r.summary) html += '<p class="summary">' + esc(r.summary) + "</p>";
+        if (r.citation) {
+          html += '<p class="citation"><em>' + esc(r.journal) + "</em>, " + esc(r.citation) + "</p>";
+        }
         if (r.subfield) {
           html += '<span class="subfield-badge subfield-' + r.subfield + '">' + esc(SUBFIELD_NAMES[r.subfield] || r.subfield) + '</span> ';
         }

@@ -1226,6 +1226,32 @@ def book_links_for_reviews(book_keys, min_reviews: int = 2):
     return out
 
 
+def citations_for_links(links):
+    """Map review_link -> volume, issue and pages, for database-linked reviews.
+
+    The import's staging table is the only place these are kept, and it holds
+    them for the reviews that arrived with a link into a subscription database.
+    Returns {} when that table is absent. One query per page of results.
+    """
+    links = [l for l in dict.fromkeys(links) if l]
+    if not links:
+        return {}
+    conn = _get_read_conn()
+    out = {}
+    try:
+        for i in range(0, len(links), 400):
+            chunk = links[i:i + 400]
+            ph = ",".join("?" * len(chunk))
+            for link, vol, issue, start, end in conn.execute(
+                    f"SELECT review_url_resolved, volume, issue, page_start, page_end "
+                    f"FROM pi_staging WHERE review_url_resolved IN ({ph})", chunk):
+                out[link] = {"volume": vol or "", "issue": issue or "",
+                             "page_start": start or "", "page_end": end or ""}
+    except sqlite3.OperationalError:
+        return {}
+    return out
+
+
 def count_books(min_reviews: int = 1) -> int:
     conn = _get_read_conn()
     return conn.execute("SELECT COUNT(*) FROM books WHERE review_count >= ?",

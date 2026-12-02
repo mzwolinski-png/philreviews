@@ -609,6 +609,11 @@ td.date {
   margin: 0 0 0.5rem;
   color: var(--ink-2);
 }
+.detail-content .citation {
+  margin: 0 0 0.5rem;
+  color: var(--ink-2);
+}
+.seo-table .cite { color: var(--ink-3); }
 .access-badge {
   display: inline-block;
   font-size: 0.75rem;

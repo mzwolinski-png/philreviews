@@ -123,8 +123,45 @@ def _search_link(title, reviewer, author, journal):
     return "https://www.google.com/search?q=" + quote_plus(q)
 
 
-def normalize(record):
-    """Convert a DB row dict to the API response format."""
+def _is_database_link(link):
+    """True for a link into a subscription database the public cannot open."""
+    return bool(link) and "ebsco.com" in link
+
+
+_NO_PAGE = {"", "-", "0", "x"}
+
+
+def citation_text(date, cite):
+    """'vol. 33, no. 2 (1971), pp. 385–388' from a staged volume/issue/pages.
+
+    Empty unless there is a volume, an issue or a page to print: the year on
+    its own is already on the row.
+    """
+    if not cite:
+        return ""
+    where = []
+    if cite.get("volume"):
+        where.append("vol. " + cite["volume"])
+    if cite.get("issue"):
+        where.append("no. " + cite["issue"].replace("-", "–"))
+    start, end = (cite.get("page_start") or "").strip(), (cite.get("page_end") or "").strip()
+    pages = ""
+    if start.lower() not in _NO_PAGE:
+        pages = f"pp. {start}–{end}" if end and end != start else f"p. {start}"
+    if not where and not pages:
+        return ""
+    text = ", ".join(where)
+    year = (date or "")[:4]
+    if year.isdigit():
+        text = f"{text} ({year})" if text else f"({year})"
+    return ", ".join(p for p in (text, pages) if p)
+
+
+def normalize(record, cite=None):
+    """Convert a DB row dict to the API response format.
+
+    `cite` is the row's entry from db.citations_for_links(), if it has one.
+    """
     author = " ".join(
         filter(None, [record.get("book_author_first_name", ""),
                       record.get("book_author_last_name", "")])
@@ -135,13 +172,18 @@ def normalize(record):
     )
     link = record.get("review_link") or ""
     link_search = False
-    if link and "ebsco.com" in link:
-        # These links resolve to a subscription database (no public access).
-        # Serve a Google search for the review instead — never expose the
-        # original link in the UI or the raw API.
-        link = _search_link(record.get("book_title", ""), reviewer, author,
-                            record.get("publication_source", ""))
-        link_search = True
+    citation = ""
+    if _is_database_link(link):
+        # These links resolve to a subscription database (no public access):
+        # never expose the original link in the UI or the raw API. Print where
+        # the review appeared instead, or failing that offer a Google search.
+        citation = citation_text(record.get("publication_date", ""), cite)
+        if citation:
+            link = ""
+        else:
+            link = _search_link(record.get("book_title", ""), reviewer, author,
+                                record.get("publication_source", ""))
+            link_search = True
     elif not link and record.get("doi"):
         link = f"https://doi.org/{record['doi']}"
 
@@ -154,6 +196,7 @@ def normalize(record):
         "date": record.get("publication_date", ""),
         "link": link,
         "link_search": link_search,
+        "citation": citation,
         "summary": record.get("review_summary", ""),
         "access": record.get("access_type", ""),
         "type": record.get("entry_type", "review") or "review",
@@ -161,6 +204,13 @@ def normalize(record):
         "subfield": record.get("subfield_primary") or "",
         "subfield2": record.get("subfield_secondary") or "",
     }
+
+
+def normalize_rows(rows):
+    """normalize() a list of rows, looking up citations for the ones that need them."""
+    cites = db.citations_for_links(
+        [r.get("review_link") for r in rows if _is_database_link(r.get("review_link") or "")])
+    return [normalize(r, cites.get(r.get("review_link") or "")) for r in rows]
 
 
 #: A book page is linked from listings, listed in the sitemap and left open to
@@ -175,8 +225,7 @@ def with_book_links(rows):
     links = db.book_links_for_reviews([r.get("book_key") for r in rows],
                                       min_reviews=BOOK_PAGE_MIN_REVIEWS)
     out = []
-    for r in rows:
-        item = normalize(r)
+    for r, item in zip(rows, normalize_rows(rows)):
         slug, n = links.get(r.get("book_key") or "", (None, 0))
         item["book_slug"], item["book_reviews"] = slug, n
         out.append(item)
@@ -542,7 +591,7 @@ def book_page(slug):
     book, rows = data["book"], data["reviews"]
 
     reviews, seen_subfields = [], []
-    for r in rows:
+    for r, item in zip(rows, normalize_rows(rows)):
         reviewer = " ".join(x for x in ((r.get("reviewer_first_name") or "").strip(),
                                         (r.get("reviewer_last_name") or "").strip()) if x)
         reviews.append({
@@ -550,7 +599,10 @@ def book_page(slug):
             "journal": r.get("publication_source") or "",
             "date": (r.get("publication_date") or "")[:10],
             "access": r.get("access_type") or "",
-            "link": r.get("review_link") or "",
+            # normalize() never hands back a subscription-database link
+            "link": item["link"],
+            "link_search": item["link_search"],
+            "citation": item["citation"],
         })
         for code in (r.get("subfield_primary"), r.get("subfield_secondary")):
             if code and code in SUBFIELD_NAMES and code not in seen_subfields:
@@ -587,7 +639,7 @@ def book_page(slug):
             node["author"] = {"@type": "Person", "name": r["reviewer"]}
         if r["date"]:
             node["datePublished"] = r["date"]
-        if r["link"]:
+        if r["link"] and not r["link_search"]:
             node["url"] = r["link"]
         graph.append(node)
     if graph:
@@ -763,7 +815,7 @@ def api_reviews():
         for rev in reviews:
             grp = rev.get("symposium_group")
             if grp and grp in all_peers:
-                rev["peers"] = [normalize(p) for p in all_peers[grp]]
+                rev["peers"] = normalize_rows(all_peers[grp])
 
     resp = jsonify({
         "reviews": reviews,
