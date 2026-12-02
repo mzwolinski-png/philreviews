@@ -41,6 +41,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import db
+import openalex
 
 from dotenv import load_dotenv
 load_dotenv(os.path.join(ROOT, ".env"))
@@ -157,7 +158,9 @@ def _openalex_authors(title):
         url = ("https://api.openalex.org/works?search="
                + urllib.parse.quote(main)
                + "&select=title,authorships,publication_year&per_page=5"
-               + "&mailto=mzwolinski@gmail.com")
+               + "&mailto=mzwolinski@gmail.com"
+               + "".join(f"&{k}={urllib.parse.quote(v)}"
+                         for k, v in openalex.key_params().items()))
         with urllib.request.urlopen(
                 urllib.request.Request(url, headers={
                     "User-Agent": "PhilReviews/1.0"}), timeout=15) as resp:

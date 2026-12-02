@@ -35,6 +35,15 @@ open(f, 'w', encoding='utf-8').write(
     "\n".join((f"{key}={val}" if l.startswith(key + "=") else l) for l in lines) + "\n")
 PY
   changed+=(".env")
+elif [ -f "$ENV_FILE" ]; then
+  # a secret .env does not hold yet: add it
+  python3 - "$ENV_FILE" <<'PY'
+import os, sys
+f = sys.argv[1]; key = os.environ['KEY']; val = os.environ['VAL']
+text = open(f, encoding='utf-8').read()
+open(f, 'w', encoding='utf-8').write(text + ("" if text.endswith("\n") or not text else "\n") + f"{key}={val}\n")
+PY
+  changed+=(".env (added)")
 fi
 
 # 2) every plist that embeds this key (rewrites in place; mode preserved)

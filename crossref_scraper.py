@@ -26,6 +26,7 @@ from urllib.parse import quote, quote_plus
 from dotenv import load_dotenv
 
 import db
+import openalex
 from scraper_base import BaseScraper
 from journals import JOURNALS as _JOURNALS_CONFIG
 
@@ -478,8 +479,8 @@ class CrossrefReviewScraper(BaseScraper):
                     'filter': 'type:book',
                     'select': 'id,title,authorships,publication_year',
                     'per_page': 5,
-                    'api_key': os.getenv('OPENALEX_API_KEY', ''),
                     'mailto': self.crossref_email,
+                    **openalex.key_params(),
                 },
                 timeout=15,
             )

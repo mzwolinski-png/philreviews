@@ -32,6 +32,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 DB = os.path.join(ROOT, 'reviews.db')
 MAILTO = os.getenv('CROSSREF_EMAIL', 'mzwolinski@sandiego.edu')
 
+sys.path.insert(0, ROOT)
+import openalex
+
 _INITIALS = re.compile(r'^(?:[A-Z]\.\s?)+$')
 
 
@@ -103,7 +106,7 @@ def _candidates(title, surnames):
     try:
         r = requests.get('https://api.openalex.org/works', params={
             'search': short, 'filter': 'type:book', 'per-page': 5,
-            'mailto': MAILTO}, timeout=20)
+            'mailto': MAILTO, **openalex.key_params()}, timeout=20)
         for w in r.json().get('results', []):
             if _fold(short)[:40] not in _fold(w.get('display_name', '')):
                 continue

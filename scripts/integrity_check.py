@@ -24,6 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import db
+import openalex
 
 log = logging.getLogger("integrity_check")
 
@@ -951,7 +952,8 @@ def retry_missing_book_authors(since_days=14, dry_run=False):
             resp = requests.get(
                 'https://api.openalex.org/works',
                 params={'search': clean[:200], 'per_page': 10,
-                        'mailto': 'mzwolinski@sandiego.edu'},
+                        'mailto': 'mzwolinski@sandiego.edu',
+                        **openalex.key_params()},
                 timeout=15,
             )
             if resp.status_code != 200:

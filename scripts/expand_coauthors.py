@@ -31,6 +31,7 @@ import requests
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import db
+import openalex
 
 STATE = os.path.join(ROOT, "scripts", "coauthor_state.json")
 REPORT = os.path.join(ROOT, "scripts", "coauthor_expansion_report.txt")
@@ -94,7 +95,8 @@ def openalex_authors(title, session):
     try:
         r = session.get(OA, params={
             "filter": "type:book|monograph|reference-work",
-            "search": title, "per-page": 5}, timeout=30)
+            "search": title, "per-page": 5,
+            **openalex.key_params()}, timeout=30)
         if r.status_code == 429:
             time.sleep(15)
             return None
