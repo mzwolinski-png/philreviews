@@ -87,6 +87,48 @@ class SearcherAnswers(unittest.TestCase):
         self.assertEqual((docs, s.last_error), ([], "ConnectionError"))
 
 
+def times_doc(headline, byline, abstract, people=(), titles=()):
+    return {"web_url": LINK, "headline": {"main": headline}, "abstract": abstract,
+            "snippet": abstract, "pub_date": "2017-02-15T05:00:00+0000",
+            "byline": {"original": byline},
+            "keywords": [{"name": "Person", "value": p} for p in people]
+                        + [{"name": "Title", "value": t} for t in titles]}
+
+
+class WhichBookIsReviewed(unittest.TestCase):
+    """A search for a book also finds pieces that only mention it."""
+
+    def verify(self, doc, title, last):
+        return ms.NYTSearcher("k").verify_and_extract(doc, title, last)
+
+    def test_review_of_the_authors_next_book(self):
+        doc = times_doc("Review: ‘Homo Deus’ Foresees a Godlike Future", "By Jennifer Senior",
+                        "Yuval Noah Harari’s “Sapiens,” from 2015, looked at mankind’s history "
+                        "up to the present. His new work is subtitled “A Brief History of Tomorrow.”",
+                        ["Harari, Yuval Noah"], ["Homo Deus: A Brief History of Tomorrow (Book)"])
+        self.assertIsNone(self.verify(doc, "Sapiens: A Brief History of Humankind", "Harari"))
+        self.assertTrue(self.verify(doc, "Homo Deus", "Harari"))
+
+    def test_book_named_in_the_reviewers_biography(self):
+        doc = times_doc("THE CASE AGAINST SOCIOBIOLOGY", "By Philip Kitcher",
+                        "Philip Kitcher, a professor of philosophy, is the author of "
+                        "''The Nature of Mathematical Knowledge.'' NOT IN OUR GENES",
+                        ["Kitcher, Philip", "Lewontin, R C"], ["NOT IN OUR GENES (BOOK)"])
+        self.assertIsNone(self.verify(doc, "The Nature of Mathematical Knowledge", "Kitcher"))
+        self.assertTrue(self.verify(
+            doc, "Not in Our Genes: Biology, Ideology, and Human Nature", "Lewontin"))
+
+    def test_piece_by_the_author_with_no_book_keyword(self):
+        doc = times_doc("THE CASE AGAINST SOCIOBIOLOGY", "By Philip Kitcher",
+                        "Philip Kitcher is the author of ''The Nature of Mathematical Knowledge.''")
+        self.assertIsNone(self.verify(doc, "The Nature of Mathematical Knowledge", "Kitcher"))
+
+    def test_old_review_with_no_book_keyword_still_counts(self):
+        doc = times_doc("The World as a Work of Art", "By Karsten Harries",
+                        "NIETZSCHE: Life as Literature. By Alexander Nehamas. 261 pp.")
+        self.assertTrue(self.verify(doc, "Nietzsche: Life as Literature", "Nehamas"))
+
+
 class Sweep(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

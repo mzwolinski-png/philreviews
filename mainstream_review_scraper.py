@@ -863,6 +863,19 @@ class GuardianSearcher:
 
 # ── NYT Article Search API ────────────────────────────────────────
 
+def _same_title(a, b):
+    """Two forms of one book title: equal, one a prefix of the other (a
+    missing subtitle), or the same main title before the colon."""
+    def norm(t):
+        return re.sub(r"[^a-z0-9]", "", (t or "").lower())
+    na, nb = norm(a), norm(b)
+    if not na or not nb:
+        return False
+    if na == nb or norm(a.split(":")[0]) == norm(b.split(":")[0]):
+        return True
+    return min(len(na), len(nb)) >= 8 and (na.startswith(nb) or nb.startswith(na))
+
+
 class NYTSearcher:
     """Search NYT Article Search API for book reviews."""
 
@@ -953,6 +966,20 @@ class NYTSearcher:
             k.get("value", "") for k in keywords
             if k.get("name") == "Title"
         ]
+
+        # The Times names the book under review in a Title keyword. When it
+        # names books and none is ours, ours is only mentioned: the author's
+        # previous book, or a book in the reviewer's own biography line.
+        named = [re.sub(r"\s*\(book\)\s*$", "", t, flags=re.I)
+                 for t in title_keywords if re.search(r"\(book\)\s*$", t, re.I)]
+        if named and not any(_same_title(t, book_title) for t in named):
+            return None
+        # A piece by the book's author is not a review of it.
+        byline = doc.get("byline", {}).get("original", "") or ""
+        if re.search(r"\b" + re.escape(author_lower) + r"\s*$", byline.lower()):
+            return None
+        if named and has_author_tag:
+            return self._extract_nyt_fields(doc, headline)
 
         if has_author_tag and title_keywords:
             # Check if any Title keyword matches our book title
