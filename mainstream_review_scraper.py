@@ -158,7 +158,7 @@ def get_significant_words(title):
             if w.lower() not in _STOPWORDS]
 
 
-def get_candidate_books(min_reviews=3, active_since_days=None):
+def get_candidate_books(min_reviews=3, active_since_days=None, exclude_venues=None):
     """Query DB for books with enough academic reviews to search mainstream.
 
     Args:
@@ -166,6 +166,9 @@ def get_candidate_books(min_reviews=3, active_since_days=None):
         active_since_days: If set, only include books where at least one review
             was added to the DB within the last N days. Used for incremental
             weekly scans to limit API quota.
+        exclude_venues: Leave out books already reviewed in one of these
+            venues. Default: every mainstream venue, so a book with a Guardian
+            review is not searched anywhere else.
     """
     conn = sqlite3.connect(db.DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -203,7 +206,8 @@ def get_candidate_books(min_reviews=3, active_since_days=None):
 
     # Get existing mainstream venue coverage to exclude
     existing_mainstream = set()
-    for venue_name in MAINSTREAM_VENUE_NAMES:
+    for venue_name in (MAINSTREAM_VENUE_NAMES if exclude_venues is None
+                       else exclude_venues):
         ms_rows = conn.execute("""
             SELECT LOWER(book_title) || '|' || LOWER(book_author_last_name) as key
             FROM reviews
@@ -248,6 +252,7 @@ def get_candidate_books(min_reviews=3, active_since_days=None):
             "book_author_last_name": last,
             "review_count": row["cnt"],
             "key": book_key,
+            "first_year": fy if fy and fy.isdigit() else "",
             "needs_attribution_check": needs_attr_check,
         })
 
@@ -868,6 +873,11 @@ class NYTSearcher:
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": USER_AGENT})
         self.queries_today = 0
+        # Outcome of the last search(), for callers that must tell "no
+        # results" from "the request failed": the HTTP status, and the error
+        # when search() returned [] without an answer.
+        self.last_status = None
+        self.last_error = ""
 
     def search(self, book_title, author_last):
         """Search for NYT book reviews of a specific book.
@@ -885,9 +895,11 @@ class NYTSearcher:
             "sort": "relevance",
         }
 
+        self.last_status, self.last_error = None, ""
         try:
             resp = self.session.get(self.API_URL, params=params, timeout=30)
             self.queries_today += 1
+            self.last_status = resp.status_code
 
             if resp.status_code == 429:
                 print("  NYT: rate limited (429)")
@@ -901,10 +913,13 @@ class NYTSearcher:
 
             resp.raise_for_status()
             data = resp.json()
-            return data.get("response", {}).get("docs", [])
+            # No hits comes back as "docs": null — not the None that tells
+            # callers to stop.
+            return data.get("response", {}).get("docs") or []
 
         except requests.RequestException as e:
             print(f"  NYT API error: {e}")
+            self.last_error = type(e).__name__
             return []
 
     def verify_and_extract(self, doc, book_title, author_last):

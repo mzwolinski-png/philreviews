@@ -581,21 +581,27 @@ def main():
         # (keeps API quota low while catching newly-reviewed books)
         mainstream_stats = run_mainstream(dry_run=args.dry_run, active_since_days=10)
 
-    # NYT philosophy reviews: gate the NYT Book Review's new book reviews since
-    # the last run (same Haiku gate). Captures trade/popular philosophy that
-    # academic journals don't review; the full-archive backfill is run separately.
+    # NYT philosophy reviews: read daily from the Times' public feeds by
+    # scripts/nyt_daily_backfill.py, because the feeds hold only a week of items
+    # and the Article Search API this step used is closing. The weekly run
+    # counts what the daily job added and says so when it has stopped running.
     nyt_phil_stats = None
     if run_all and not args.dry_run:
         try:
-            import nyt_backfill
-            nkey = os.environ.get("NYT_API_KEY")
-            if nkey:
-                nyt_phil_stats = nyt_backfill.run(
-                    nkey, begin_date=str(from_date)[:10].replace("-", ""))
-                log.info(f"NYT philosophy: {nyt_phil_stats['gate_pass']} new "
-                         f"reviews ({nyt_phil_stats['inserted']} inserted)")
+            import nyt_feed
+            conn = db._connect()
+            try:
+                added = conn.execute(
+                    "SELECT COUNT(*) FROM reviews WHERE publication_source LIKE "
+                    "'The New York Times%' AND created_at >= ?",
+                    (str(from_date)[:10],)).fetchone()[0]
+            finally:
+                conn.close()
+            nyt_phil_stats = {"inserted": added, "feed_age": nyt_feed.days_since_ok()}
+            log.info(f"NYT (daily job): {added} new since {str(from_date)[:10]}; "
+                     f"feed last read {nyt_phil_stats['feed_age']} day(s) ago")
         except Exception:
-            log.exception("NYT philosophy step failed")
+            log.exception("NYT daily-job check failed")
 
     # Perlentaucher: new German-press philosophy reviews from the last ~10 days
     # of daily roundups (gate filters to philosophy). Captures FAZ/SZ/Zeit/NZZ
@@ -942,7 +948,13 @@ def main():
         if guardian_phil_stats and guardian_phil_stats.get("inserted"):
             detail_lines.append(f"Guardian philosophy: {guardian_phil_stats['inserted']} new")
         if nyt_phil_stats and nyt_phil_stats.get("inserted"):
-            detail_lines.append(f"NYT philosophy: {nyt_phil_stats['inserted']} new")
+            detail_lines.append(f"New York Times: {nyt_phil_stats['inserted']} new")
+        if nyt_phil_stats and (nyt_phil_stats["feed_age"] is None
+                               or nyt_phil_stats["feed_age"] > 3):
+            detail_lines.append(
+                "WARNING: the daily Times feed job has not read the feed for "
+                f"{nyt_phil_stats['feed_age'] if nyt_phil_stats['feed_age'] is not None else 'any'} "
+                "days (scripts/nyt_backfill.log)")
         if perlentaucher_stats and perlentaucher_stats.get("notes_inserted"):
             detail_lines.append(f"Perlentaucher (German press): {perlentaucher_stats['notes_inserted']} new")
         if openedition_stats and openedition_stats.get("inserted"):

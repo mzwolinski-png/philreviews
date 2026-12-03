@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Daily NYT philosophy backfill — walks the archive backward one year per run.
+"""Daily Times jobs, driven by a LaunchAgent (com.philreviews.nyt-backfill, 2am).
 
-Driven by a LaunchAgent (com.philreviews.nyt-backfill, daily 2am). Each run
-takes the next year from the state file, gates that year's NYT book reviews for
-philosophy, and decrements. NYT Article Search caps at 1000 docs/query, so each
-year is split into two half-year windows. Stays under NYT's ~500-request/day
-limit. Does NOT sync to Fly — the Saturday update.py sync pushes the accumulated
-rows. Secrets come from .env (none embedded in the plist).
+1. New reviews from the Times' public Books feeds (nyt_feed). The feeds hold
+   about a week of items, which is why this runs daily. Needs no Times key.
+2. Until the Times deletes API accounts (from 4 January 2027): a night's worth
+   of the per-book search of every well-reviewed book (nyt_sweep).
+3. The year-by-year archive walk this script was written for. It reached its
+   floor in 2026 and does nothing now; kept so the state file still means
+   something.
+
+Does NOT sync to Fly — the weekly update.py sync pushes the accumulated rows.
+Secrets come from .env (none embedded in the plist).
 """
 import json
 import logging
 import os
 import sys
+from datetime import date
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -48,14 +53,40 @@ def _save(year):
         json.dump({"next_year": year}, f)
 
 
+def feed():
+    try:
+        import nyt_feed
+        st = nyt_feed.run(log=log.info)
+        log.info(f"Times feed: {st['reviews']} reviews listed, {st['new']} new, "
+                 f"{st['inserted']} inserted"
+                 + (f", {st['failed_feeds']} feed(s) unreadable" if st["failed_feeds"] else ""))
+    except Exception:
+        log.exception("Times feed failed")
+
+
+def sweep(key):
+    try:
+        import nyt_sweep
+        if date.today() >= nyt_sweep.DEADLINE:
+            return
+        log.info(nyt_sweep.summary(nyt_sweep.run(key, log=log.info)))
+    except Exception:
+        log.exception("Times sweep failed")
+
+
 def main():
+    feed()
     key = os.environ.get("NYT_API_KEY")
     if not key:
-        log.error("NYT_API_KEY not set — aborting")
+        log.error("NYT_API_KEY not set — skipping the API jobs")
         return
+    sweep(key)
+    archive_walk(key)
+
+
+def archive_walk(key):
     year = _load()
     if year < FLOOR_YEAR:
-        log.info(f"NYT backfill complete (reached floor {FLOOR_YEAR}); nothing to do")
         return
     total = 0
     for begin, end in ((f"{year}0101", f"{year}0630"), (f"{year}0701", f"{year}1231")):
