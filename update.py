@@ -420,7 +420,13 @@ def run_unpopulist(dry_run=False):
         return None
 
 
-def run_mainstream(dry_run=False, active_since_days=None):
+# Books searched per engine in the weekly run. A normal week has a few dozen
+# recently reviewed books; a bulk import makes thousands "recent" at once, and
+# on 2026-12-05 searching all 3,146 of them took eleven hours.
+WEEKLY_MAINSTREAM_BOOKS = 150
+
+
+def run_mainstream(dry_run=False, active_since_days=None, limit=None):
     log.info("Starting mainstream media scraper...")
     try:
         from dotenv import load_dotenv
@@ -433,7 +439,8 @@ def run_mainstream(dry_run=False, active_since_days=None):
             nyt_api_key=os.environ.get("NYT_API_KEY"),
             brave_api_key=os.environ.get("BRAVE_API_KEY"),
         )
-        stats = scraper.run(dry_run=dry_run, active_since_days=active_since_days)
+        stats = scraper.run(dry_run=dry_run, active_since_days=active_since_days,
+                            limit=limit)
         log.info(f"Mainstream: {stats.get('results_verified', 0)} verified, {stats.get('uploaded', 0)} uploaded")
         return stats
     except Exception:
@@ -579,7 +586,8 @@ def main():
     elif run_all:
         # Weekly run: scan only books with review activity in the last 10 days
         # (keeps API quota low while catching newly-reviewed books)
-        mainstream_stats = run_mainstream(dry_run=args.dry_run, active_since_days=10)
+        mainstream_stats = run_mainstream(dry_run=args.dry_run, active_since_days=10,
+                                           limit=WEEKLY_MAINSTREAM_BOOKS)
 
     # NYT philosophy reviews: read daily from the Times' public feeds by
     # scripts/nyt_daily_backfill.py, because the feeds hold only a week of items

@@ -267,12 +267,8 @@ class Sweep(unittest.TestCase):
         self.assertFalse(nyt_sweep.date_looks_off(nehamas, "1986-01-19"))
         self.assertTrue(nyt_sweep.date_looks_off(nehamas, "2007-05-06"))
 
-    def test_sunday_leaves_room_for_the_weekly_run(self):
-        self.assertEqual(nyt_sweep.nightly_budget(date(2026, 12, 6)), nyt_sweep.SUNDAY_QUERIES)
-        self.assertEqual(nyt_sweep.nightly_budget(date(2026, 12, 7)), nyt_sweep.NIGHTLY_QUERIES)
-        self.assertLess(nyt_sweep.SUNDAY_QUERIES, nyt_sweep.NIGHTLY_QUERIES)
-        self.assertLess(nyt_sweep.NIGHTLY_QUERIES, 500)
-
+    def test_a_night_stays_under_the_daily_allowance(self):
+        self.assertLess(nyt_sweep.nightly_budget(date(2026, 12, 6)), 500)
 
 if __name__ == "__main__":
     unittest.main()

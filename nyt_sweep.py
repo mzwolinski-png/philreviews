@@ -30,10 +30,9 @@ SOURCES = ("The New York Times", "The New York Times Book Review")
 MIN_REVIEWS = 3
 DEADLINE = date(2027, 1, 4)
 
-# The key allows about 500 requests a day and 5 a minute. Sunday's 5 AM weekly
-# run needs some of the day's allowance for its own Times steps.
+# The key allows about 500 requests a day and 5 a minute. The weekly run's own
+# Times step (Saturday, 5 AM) repeats this search and can live on what is left.
 NIGHTLY_QUERIES = 460
-SUNDAY_QUERIES = 340
 QUERY_GAP = 12.5
 THROTTLE_WAIT = 65
 MAX_ERRORS = 5
@@ -53,8 +52,7 @@ ROUNDUP = re.compile(
 
 
 def nightly_budget(today=None):
-    today = today or date.today()
-    return SUNDAY_QUERIES if today.weekday() == 6 else NIGHTLY_QUERIES
+    return NIGHTLY_QUERIES
 
 
 def remaining_books():

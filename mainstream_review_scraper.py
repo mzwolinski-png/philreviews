@@ -1139,7 +1139,8 @@ class MainstreamReviewScraper(BaseScraper):
                 # searched for, not from the page. With neither a reviewer nor
                 # a date there is nothing tying the page to the book, which is
                 # exactly how one Lukes book acquired five unrelated NYRB URLs.
-                if not r_last and not pub_date:
+                if (not r_last and not pub_date) or \
+                        r_last.lower() == last.lower():
                     self.stats["unattributable_skipped"] += 1
                     self.log(f"  skipped (no reviewer or date): {url}")
                     continue
@@ -1464,7 +1465,8 @@ class MainstreamReviewScraper(BaseScraper):
                         r_first, r_last = extract_reviewer_from_url(r_url)
 
                     # nothing from the page itself ties it to the book
-                    if not r_last and not pub_date:
+                    if (not r_last and not pub_date) or \
+                            r_last.lower() == author.lower():
                         self.stats["unattributable_skipped"] += 1
                         self.log(f"  skipped (no reviewer or date): {r_url}")
                         continue
