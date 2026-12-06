@@ -48,7 +48,7 @@ ROUNDUP = re.compile(
     r"\d+ (new|best|notable|great) books|books we (love|loved|recommend)|"
     r"books our editors|editors[’'] choice|paperback row|new (&|and) noteworthy|"
     r"(best|notable) books of|^book club:|gift guide|holiday gift|books to give|"
-    r"newly published", re.I)
+    r"newly published|^and bear in mind|hardcover highlights", re.I)
 
 
 def nightly_budget(today=None):

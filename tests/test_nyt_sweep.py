@@ -229,6 +229,10 @@ class Sweep(unittest.TestCase):
         st = self.sweep([[doc(headline="7 New Books We Love This Week")], [], []])
         self.assertEqual((st["found"], self.rows()), (0, []))
 
+    def test_editors_lists_are_not_reviews(self):
+        st = self.sweep([[doc(headline="And Bear In Mind")], [], []])
+        self.assertEqual((st["found"], self.rows()), (0, []))
+
     def test_same_review_under_another_link_form_is_not_added_twice(self):
         real_db.insert_reviews([{"book_title": "After Virtue", "book_author_last_name": "",
                                  "publication_source": "The New York Times Book Review",
