@@ -420,12 +420,6 @@ def run_unpopulist(dry_run=False):
         return None
 
 
-# Books searched per engine in the weekly run. A normal week has a few dozen
-# recently reviewed books; a bulk import makes thousands "recent" at once, and
-# on 2026-12-05 searching all 3,146 of them took eleven hours.
-WEEKLY_MAINSTREAM_BOOKS = 150
-
-
 def run_mainstream(dry_run=False, active_since_days=None, limit=None):
     log.info("Starting mainstream media scraper...")
     try:
@@ -580,14 +574,12 @@ def main():
         except Exception:
             log.exception("Guardian philosophy step failed")
 
+    # The per-book web search is no longer part of the weekly run (retired
+    # 2026-12-05): it judged hits from search snippets, and 25 of the 26 rows
+    # it added that week were wrong. Each outlet it covered has its own
+    # scraper. It still runs by hand with --mainstream.
     if args.mainstream:
-        # Explicit flag: full scan, no time filter
         mainstream_stats = run_mainstream(dry_run=args.dry_run)
-    elif run_all:
-        # Weekly run: scan only books with review activity in the last 10 days
-        # (keeps API quota low while catching newly-reviewed books)
-        mainstream_stats = run_mainstream(dry_run=args.dry_run, active_since_days=10,
-                                           limit=WEEKLY_MAINSTREAM_BOOKS)
 
     # NYT philosophy reviews: read daily from the Times' public feeds by
     # scripts/nyt_daily_backfill.py, because the feeds hold only a week of items
@@ -694,7 +686,7 @@ def main():
         ]
     if run_all or args.crossref:
         attempted.append(("Crossref", crossref_stats))
-    if args.mainstream or run_all:
+    if args.mainstream:
         attempted.append(("Mainstream", mainstream_stats))
     for _name, _st in attempted:
         if _st is None:
