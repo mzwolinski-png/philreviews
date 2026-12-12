@@ -25,7 +25,9 @@ import db
 from scraper_base import BaseScraper
 
 BASE_URL = "https://syndicate.network"
-ARCHIVE_URL = f"{BASE_URL}/symposia/philosophy/"
+# The /symposia/philosophy/ listing page was removed in late 2026 (404); the
+# sitemap lists every symposium, under the www host.
+ARCHIVE_URL = f"{BASE_URL}/sitemap.xml"
 BACKLIST_URL = f"{BASE_URL}/backlist/"
 SOURCE_NAME = "Syndicate"
 
@@ -51,17 +53,22 @@ class SyndicateScraper(BaseScraper):
         """Collect all philosophy symposium URLs from archive + backlist."""
         urls = set()
         for page_url in [ARCHIVE_URL, BACKLIST_URL]:
-            r = self.get_with_retry(page_url, timeout=30)
+            try:
+                r = self.get_with_retry(page_url, timeout=30)
+            except requests.RequestException as e:
+                self.log.warning(f"Syndicate listing unavailable: {page_url}: {e}")
+                continue
             if not r or r.status_code != 200:
                 continue
             found = re.findall(
-                r'href="(https://syndicate\.network/symposia/philosophy/[a-z0-9-]+/)"',
+                r'https://(?:www\.)?syndicate\.network(/symposia/philosophy/[a-z0-9-]+/)(?=["<])',
                 r.text
             )
-            for u in found:
-                if not u.endswith('/feed/'):
-                    urls.add(u)
+            for path in found:
+                urls.add(BASE_URL + path)
             self.sleep()
+        if not urls:
+            raise RuntimeError("Syndicate: no symposium links found on any listing page")
         return sorted(urls)
 
     def _parse_date(self, date_str):
@@ -218,9 +225,29 @@ class SyndicateScraper(BaseScraper):
 
     def upload_to_db(self, records):
         uploaded = 0
+        # The site has renamed its in-page anchors before (replies became
+        # "#reply-to-<name>" in late 2026), which makes every old post look
+        # new by link. So a post also counts as indexed when the symposium
+        # already holds as many rows for that date as the page shows. Names and
+        # labels are left out: co-authored replies have been stored under either
+        # author, and labels get corrected by hand. Undated old rows count
+        # towards any date.
+        def key(rec):
+            return (rec['_symposium_group'], rec['Publication Date'])
+        on_page = {}
+        for rec in records:
+            on_page[key(rec)] = on_page.get(key(rec), 0) + 1
         for rec in records:
             link = rec.get('Review Link', '')
             if link and db.review_link_exists(link):
+                self.stats["duplicates_skipped"] += 1
+                continue
+            with db._connect() as conn:
+                held = conn.execute(
+                    "SELECT COUNT(*) FROM reviews WHERE symposium_group = ? AND "
+                    "(publication_date = ? OR "
+                    "ifnull(publication_date, '') = '')", key(rec)).fetchone()[0]
+            if held >= on_page[key(rec)]:
                 self.stats["duplicates_skipped"] += 1
                 continue
             db.insert_review({

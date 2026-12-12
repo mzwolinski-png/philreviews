@@ -30,11 +30,13 @@ def fetch_book_review_posts():
     Since The Unpopulist publishes 3-5 posts/week and ~1-2 book reviews/month,
     any new book review will be within this window for weekly checks.
     """
-    resp = requests.get(ARCHIVE_URL, params={
-        "sort": "new", "limit": 50, "offset": 0,
-    }, timeout=30)
+    # Since late 2026 the API rejects `offset` and any limit above 25, and
+    # wraps the list in {"posts": [...]}.
+    resp = requests.get(ARCHIVE_URL, params={"sort": "new", "limit": 25}, timeout=30)
     resp.raise_for_status()
     batch = resp.json()
+    if isinstance(batch, dict):
+        batch = batch.get("posts") or []
     posts = []
     for p in batch:
         tags = [t.get("slug", "") for t in (p.get("postTags") or [])]
