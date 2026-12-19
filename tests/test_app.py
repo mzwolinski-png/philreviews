@@ -46,3 +46,33 @@ class SearchLink(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CrawlerThrottle(unittest.TestCase):
+    GPT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.4; +https://openai.com/gptbot)"
+    CHROME = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
+
+    def setUp(self):
+        app._rate_limiter = app._RateLimiter()
+        self.client = app.app.test_client()
+
+    def test_names(self):
+        self.assertEqual(app._crawler_name(self.GPT), "gptbot")
+        self.assertEqual(app._crawler_name("Mozilla/5.0 (compatible; Baiduspider/2.0)"), "baiduspider")
+        self.assertIsNone(app._crawler_name(self.CHROME))
+        self.assertIsNone(app._crawler_name(None))
+
+    def test_a_fast_crawler_is_told_to_slow_down(self):
+        codes = [self.client.get("/nope", headers={"User-Agent": self.GPT}).status_code
+                 for _ in range(app._CRAWLER_LIMIT + 5)]
+        self.assertEqual(codes.count(429), 5)
+        self.assertNotIn(429, codes[:app._CRAWLER_LIMIT])
+        # another crawler, a browser and robots.txt are unaffected
+        self.assertNotEqual(self.client.get("/nope", headers={"User-Agent": "Googlebot/2.1"}).status_code, 429)
+        self.assertNotEqual(self.client.get("/nope", headers={"User-Agent": self.CHROME}).status_code, 429)
+        self.assertEqual(self.client.get("/robots.txt", headers={"User-Agent": self.GPT}).status_code, 200)
+
+    def test_browsers_are_never_throttled(self):
+        codes = {self.client.get("/nope", headers={"User-Agent": self.CHROME}).status_code
+                 for _ in range(app._CRAWLER_LIMIT + 20)}
+        self.assertNotIn(429, codes)

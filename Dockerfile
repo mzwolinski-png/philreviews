@@ -16,4 +16,4 @@ EXPOSE 8080
 
 # --keep-alive 0: on a sync's graceful reload the old worker exits, and any idle
 # connection Fly's proxy was holding to it came back as a 502.
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "2", "--preload", "--timeout", "60", "--keep-alive", "0", "app:app"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "2", "--preload", "--timeout", "60", "--keep-alive", "0", "--access-logfile", "-", "--access-logformat", "%({fly-client-ip}i)s %({fly-region}i)s \"%(r)s\" %(s)s %(L)ss \"%(a)s\"", "app:app"]

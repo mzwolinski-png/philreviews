@@ -64,6 +64,34 @@ class _RateLimiter:
 _rate_limiter = _RateLimiter()
 
 
+# --- Crawler throttle --------------------------------------------------------
+# One crawler walking the book pages at four requests a second (GPTBot,
+# December 2026) used up the machine's CPU allowance and slowed the site for
+# everyone. Crawlers come from many addresses, so they are counted by name.
+_CRAWLER_RE = re.compile(r"([\w.-]*(?:bot|spider|crawl)[\w.-]*)", re.I)
+_CRAWLER_LIMIT = 60       # requests ...
+_CRAWLER_WINDOW = 60      # ... per this many seconds, per crawler
+_CRAWLER_EXEMPT = ("/robots.txt", "/sitemap", "/health", "/static/")
+
+
+def _crawler_name(user_agent):
+    m = _CRAWLER_RE.search(user_agent or "")
+    return m.group(1).lower() if m else None
+
+
+@app.before_request
+def _throttle_crawlers():
+    if request.path.startswith(_CRAWLER_EXEMPT):
+        return None
+    name = _crawler_name(request.headers.get("User-Agent"))
+    if name and not _rate_limiter.allow(f"crawler:{name}", _CRAWLER_LIMIT, _CRAWLER_WINDOW):
+        resp = make_response("Too many requests. Please slow down.\n", 429)
+        resp.headers["Retry-After"] = str(_CRAWLER_WINDOW)
+        resp.headers["Content-Type"] = "text/plain"
+        return resp
+    return None
+
+
 def _client_ip():
     """Real client IP behind Fly's proxy (X-Forwarded-For), else remote_addr."""
     xff = request.headers.get("X-Forwarded-For", "")
