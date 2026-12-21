@@ -117,6 +117,19 @@
                     </div>
                 </div>
             </div>
+            <div class="filter-bar-group language-filter-wrap">
+                <label>Language</label>
+                <button id="language-select-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="language-dropdown">All Languages</button>
+                <div id="language-dropdown" class="journal-dropdown language-dropdown">
+                    <div class="journal-dropdown-actions">
+                        <button type="button" id="language-select-all">Select All</button>
+                        <button type="button" id="language-select-none">Clear</button>
+                    </div>
+                    <div class="journal-dropdown-list" id="language-list">
+                        <!-- Populated by JS from /api/metadata -->
+                    </div>
+                </div>
+            </div>
             <div class="filter-bar-group year-filter-wrap">
                 <label>Year</label>
                 <div class="year-inputs">
@@ -187,6 +200,17 @@
     <div class="results-bar">
         <span id="result-count"></span>
         <div class="per-page-wrap">
+            <label for="sort-by">Sort by</label>
+            <select id="sort-by">
+                <option value="relevance-desc">Best match</option>
+                <option value="date-desc" selected>Newest</option>
+                <option value="date-asc">Oldest</option>
+                <option value="title-asc">Title</option>
+                <option value="author-asc">Author</option>
+                <option value="reviewer-asc">Reviewer</option>
+                <option value="journal-asc">Journal</option>
+                <option value="" hidden>Column</option>
+            </select>
             <label for="per-page">Show</label>
             <select id="per-page">
                 <option value="25" selected>25</option>

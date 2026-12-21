@@ -6,8 +6,13 @@
   let selectedJournals = new Set();
   let allSubfields = [];
   let selectedSubfields = new Set();
+  let allLanguages = [];
+  let selectedLanguages = new Set();
   let totalReviews = 0;
   let state = { page: 1, perPage: 25, sortKey: "date", sortDir: "desc", expandedId: null };
+  // False until the reader picks an order; until then a search shows the best
+  // match first and everything else the newest first.
+  let sortChosen = false;
   let currentController = null;
 
   const SUBFIELD_NAMES = {
@@ -27,6 +32,15 @@
     "feminist": "Feminist Philosophy",
     "non-western": "Non-Western & Comparative",
   };
+
+  const LANGUAGE_NAMES = {
+    en: "English", de: "German", fr: "French", es: "Spanish", it: "Italian",
+    nl: "Dutch", pt: "Portuguese", pl: "Polish", hr: "Croatian", cs: "Czech",
+    sk: "Slovak", ro: "Romanian", tr: "Turkish", lt: "Lithuanian", sr: "Serbian",
+    sl: "Slovenian", hu: "Hungarian", ca: "Catalan", bg: "Bulgarian",
+    ru: "Russian", eu: "Basque", und: "Not identified",
+  };
+  const languageName = (code) => LANGUAGE_NAMES[code] || code;
 
   const esc = (s) => {
     if (!s) return "";
@@ -76,6 +90,12 @@
       subfieldList: $("subfield-list"),
       subfieldSelectAll: $("subfield-select-all"),
       subfieldSelectNone: $("subfield-select-none"),
+      languageBtn: $("language-select-btn"),
+      languageDropdown: $("language-dropdown"),
+      languageList: $("language-list"),
+      languageSelectAll: $("language-select-all"),
+      languageSelectNone: $("language-select-none"),
+      sortSelect: $("sort-by"),
       filterIndicator: $("filter-indicator"),
       sourcesGrid: $("sources-grid"),
       sourceTotal: $("source-total"),
@@ -107,6 +127,14 @@
     });
     els.perPageSelect.addEventListener("change", () => {
       state.perPage = parseInt(els.perPageSelect.value, 10);
+      state.page = 1;
+      syncToUrl();
+      fetchAndRender();
+    });
+
+    els.sortSelect.addEventListener("change", () => {
+      [state.sortKey, state.sortDir] = els.sortSelect.value.split("-");
+      sortChosen = true;
       state.page = 1;
       syncToUrl();
       fetchAndRender();
@@ -150,6 +178,26 @@
       fetchAndRender();
     });
 
+    els.languageBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const open = els.languageDropdown.classList.toggle("open");
+      els.languageBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    els.languageSelectAll.addEventListener("click", () => {
+      selectedLanguages = new Set(allLanguages);
+      syncLanguages();
+      state.page = 1;
+      syncToUrl();
+      fetchAndRender();
+    });
+    els.languageSelectNone.addEventListener("click", () => {
+      selectedLanguages.clear();
+      syncLanguages();
+      state.page = 1;
+      syncToUrl();
+      fetchAndRender();
+    });
+
     els.journalBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       const open = els.journalDropdown.classList.toggle("open");
@@ -158,7 +206,10 @@
     });
     document.addEventListener("click", (e) => {
       if (!els.journalDropdown.contains(e.target) && e.target !== els.journalBtn
-          && !els.subfieldDropdown.contains(e.target) && e.target !== els.subfieldBtn) {
+          && !els.subfieldDropdown.contains(e.target) && e.target !== els.subfieldBtn
+          && !els.languageDropdown.contains(e.target) && e.target !== els.languageBtn) {
+        els.languageDropdown.classList.remove("open");
+        els.languageBtn.setAttribute("aria-expanded", "false");
         els.journalDropdown.classList.remove("open");
         els.subfieldDropdown.classList.remove("open");
         els.journalBtn.setAttribute("aria-expanded", "false");
@@ -201,6 +252,7 @@
           state.sortKey = key;
           state.sortDir = key === "date" ? "desc" : "asc";
         }
+        sortChosen = true;
         state.page = 1;
         syncToUrl();
         fetchAndRender();
@@ -305,6 +357,25 @@
         });
       });
 
+      // Populate language dropdown, largest first, "Not identified" last
+      const langs = (data.languages || []).slice().sort(
+        (a, b) => (a.code === "und") - (b.code === "und") || b.count - a.count
+      );
+      allLanguages = langs.map((l) => l.code);
+      selectedLanguages = new Set(allLanguages);
+      els.languageList.innerHTML = langs.map((l) =>
+        '<label class="journal-option"><input type="checkbox" value="' + esc(l.code) + '" checked> ' +
+        esc(languageName(l.code)) + ' <span class="option-count">' + l.count.toLocaleString() + "</span></label>"
+      ).join("");
+      els.languageList.querySelectorAll("input").forEach((cb) => {
+        cb.addEventListener("change", () => {
+          if (cb.checked) selectedLanguages.add(cb.value);
+          else selectedLanguages.delete(cb.value);
+          updateLanguageBtnLabel();
+          debouncedCheckbox();
+        });
+      });
+
       // Populate sources grid
       let sourcesHtml = "";
       data.journals.forEach((j) => {
@@ -340,6 +411,7 @@
 
     els.loading.style.display = "block";
     updateFilterIndicator();
+    settleSort();
 
     const params = new URLSearchParams();
     const g = els.globalSearch.value.trim();
@@ -356,6 +428,10 @@
     }
     if (selectedSubfields.size > 0 && selectedSubfields.size < allSubfields.length) {
       params.set("subfield", Array.from(selectedSubfields).join(","));
+    }
+
+    if (selectedLanguages.size > 0 && selectedLanguages.size < allLanguages.length) {
+      params.set("language", Array.from(selectedLanguages).join(","));
     }
 
     const y1 = els.yearFrom.value;
@@ -439,8 +515,40 @@
     }
   }
 
+  /* ---------- Language multi-select helpers ---------- */
+  function syncLanguages() {
+    els.languageList.querySelectorAll("input").forEach((cb) => {
+      cb.checked = selectedLanguages.has(cb.value);
+    });
+    updateLanguageBtnLabel();
+  }
+
+  function updateLanguageBtnLabel() {
+    const chosen = Array.from(selectedLanguages).map(languageName);
+    if (chosen.length === 0) els.languageBtn.textContent = "No languages selected";
+    else if (chosen.length === allLanguages.length) els.languageBtn.textContent = "All Languages";
+    else if (chosen.length <= 2) els.languageBtn.textContent = chosen.join(", ");
+    else els.languageBtn.textContent = chosen[0] + " +" + (chosen.length - 1) + " more";
+  }
+
+  /* ---------- Sort ---------- */
+  // "Best match" only means something when there are words to match.
+  function settleSort() {
+    const searching = els.globalSearch.value.trim() !== "";
+    if (!searching && state.sortKey === "relevance") sortChosen = false;
+    if (!sortChosen) {
+      state.sortKey = searching ? "relevance" : "date";
+      state.sortDir = "desc";
+    }
+    els.sortSelect.querySelector('option[value="relevance-desc"]').disabled = !searching;
+    // A column header can pick an order the menu doesn't list (title, Z to A)
+    els.sortSelect.value = state.sortKey + "-" + state.sortDir;
+    if (els.sortSelect.selectedIndex < 0) els.sortSelect.value = "";
+  }
+
   /* ---------- URL persistence ---------- */
   function syncToUrl() {
+    settleSort();
     const params = new URLSearchParams();
 
     const g = els.globalSearch.value.trim();
@@ -459,6 +567,10 @@
       params.set("journals", Array.from(selectedJournals).join(","));
     }
 
+    if (selectedLanguages.size > 0 && selectedLanguages.size < allLanguages.length) {
+      params.set("language", Array.from(selectedLanguages).join(","));
+    }
+
     const y1 = els.yearFrom.value;
     const y2 = els.yearTo.value;
     if (y1 || y2) {
@@ -470,8 +582,7 @@
     if (els.typeReview.checked && !els.typeSymposium.checked) params.set("type", "review");
     else if (els.typeSymposium.checked && !els.typeReview.checked) params.set("type", "symposium");
 
-    const defaultSort = state.sortKey === "date" && state.sortDir === "desc";
-    if (!defaultSort) params.set("sort", state.sortKey + "-" + state.sortDir);
+    if (sortChosen) params.set("sort", state.sortKey + "-" + state.sortDir);
 
     if (state.page > 1) params.set("page", state.page);
 
@@ -505,6 +616,12 @@
       updateJournalBtnLabel();
     }
 
+    if (params.has("language")) {
+      const codes = params.get("language").split(",");
+      selectedLanguages = new Set(codes.filter((c) => allLanguages.includes(c)));
+      syncLanguages();
+    }
+
     if (params.has("year")) {
       const parts = params.get("year").split("-");
       if (parts[0]) els.yearFrom.value = parts[0];
@@ -523,6 +640,7 @@
       if (sp.length === 2) {
         state.sortKey = sp[0];
         state.sortDir = sp[1];
+        sortChosen = true;
       }
     }
 
@@ -545,6 +663,7 @@
     if (els.reviewerFilter.value.trim()) active.push("reviewer");
     if (selectedSubfields.size < allSubfields.length) active.push("subfield");
     if (selectedJournals.size < allJournals.length) active.push("journals");
+    if (selectedLanguages.size < allLanguages.length) active.push("language");
     if (els.yearFrom.value || els.yearTo.value) active.push("year");
     if (els.accessFilter.value) active.push("access");
     if (!els.typeReview.checked || !els.typeSymposium.checked) active.push("type");
@@ -844,6 +963,9 @@
     selectedJournals = new Set(allJournals);
     syncCheckboxes();
     updateJournalBtnLabel();
+    selectedLanguages = new Set(allLanguages);
+    syncLanguages();
+    sortChosen = false;
     state.page = 1;
     state.expandedId = null;
   }

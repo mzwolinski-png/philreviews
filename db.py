@@ -6,6 +6,7 @@ Single module for all database operations — replaces Airtable.
 import re
 import sqlite3
 import threading
+import unicodedata
 import os
 import time
 
@@ -241,6 +242,10 @@ def _migrate(conn):
         conn.execute("CREATE INDEX IF NOT EXISTS idx_subfield ON reviews(subfield_primary)")
     if 'subfield_secondary' not in existing_cols:
         conn.execute("ALTER TABLE reviews ADD COLUMN subfield_secondary TEXT")
+    if 'language' not in existing_cols:
+        # Filled by scripts/assign_languages.py
+        conn.execute("ALTER TABLE reviews ADD COLUMN language TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_language ON reviews(language)")
     if 'reviewed' not in existing_cols:
         conn.execute("ALTER TABLE reviews ADD COLUMN reviewed INTEGER DEFAULT 0")
         # Grandfather all pre-existing entries as already reviewed; only entries
@@ -635,12 +640,12 @@ def _get_total_count():
 
 def _is_default_query(q, title, author, reviewer, journals, subfields,
                       year_from, year_to, access, entry_type,
-                      sort, sort_dir, page, per_page):
+                      sort, sort_dir, page, per_page, languages=None):
     """Check if this is the default landing page query."""
     return (not q and not title and not author and not reviewer
             and not journals and not subfields
             and not year_from and not year_to
-            and not access and not entry_type
+            and not access and not entry_type and not languages
             and sort == "date" and sort_dir == "desc"
             and page == 1 and per_page == 25)
 
@@ -659,9 +664,51 @@ def invalidate_caches():
     _read_generation += 1
 
 
+def _relevance_order(q):
+    """ORDER BY for "best match", with its parameters.
+
+    Best first: the book called exactly that, or books by the author of that
+    name; titles that start with the words; titles that contain them as a
+    phrase; all the words somewhere in title and author ("rawls theory of
+    justice"); reviews by that reviewer; anything else (a journal's name).
+    Within a step the most-reviewed book comes first, its reviews together,
+    newest first.
+
+    book_key is "normalised title|author surname", accents folded, so a search
+    for "etre et neant" finds the book.
+    """
+    fts = _fts_escape(q)
+    by_book = "{book_title book_author_first_name book_author_last_name} : (" + fts + ")"
+    by_reviewer = "{reviewer_first_name reviewer_last_name} : (" + fts + ")"
+    folded = unicodedata.normalize("NFKD", q)
+    folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    key = re.sub(r"[^a-z0-9]+", " ", folded.lower().replace("&", " and ")).strip()
+    steps, params = [], []
+    if key:
+        steps = [
+            "WHEN book_key LIKE ? OR book_key LIKE ? OR book_title LIKE ? "
+            "OR (book_author_first_name || ' ' || book_author_last_name) LIKE ? THEN 0",
+            "WHEN book_key LIKE ? OR book_key LIKE ? THEN 1",
+            "WHEN book_key LIKE ? OR book_key LIKE ? THEN 2",
+        ]
+        literal = q.strip().replace("%", "").replace("_", "")
+        params = [f"{key}|%", f"%|{key}", f"{literal}:%", literal,
+                  f"{key} %", f"the {key}%",
+                  f"% {key} %", f"% {key}|%"]
+    steps += [
+        "WHEN id IN (SELECT rowid FROM reviews_fts WHERE reviews_fts MATCH ?) THEN 3",
+        "WHEN id IN (SELECT rowid FROM reviews_fts WHERE reviews_fts MATCH ?) THEN 4",
+    ]
+    params += [by_book, by_reviewer]
+    order = ("ORDER BY CASE " + " ".join(steps) + " ELSE 5 END, "
+             "(SELECT review_count FROM books WHERE books.book_key = reviews.book_key) DESC, "
+             "book_key, publication_date DESC, id DESC")
+    return order, params
+
+
 def search_reviews(q=None, title=None, author=None, reviewer=None,
                    journals=None, subfields=None, year_from=None, year_to=None,
-                   access=None, entry_type=None,
+                   access=None, entry_type=None, languages=None,
                    sort="date", sort_dir="desc", page=1, per_page=25):
     """Server-side search with FTS5, filters, sorting, and pagination.
 
@@ -671,7 +718,7 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
     now = time.time()
     if _is_default_query(q, title, author, reviewer, journals, subfields,
                          year_from, year_to, access, entry_type,
-                         sort, sort_dir, page, per_page):
+                         sort, sort_dir, page, per_page, languages):
         if _default_cache["data"] and now < _default_cache["expires"]:
             return _default_cache["data"]
 
@@ -679,19 +726,9 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
     params = []
 
     # FTS5 full-text search
-    fts_ids = None
     if q:
-        # Escape FTS special chars and build prefix query
-        fts_q = _fts_escape(q)
-        conn = _get_read_conn()
-        rows = conn.execute(
-            "SELECT rowid FROM reviews_fts WHERE reviews_fts MATCH ?",
-            (fts_q,),
-        ).fetchall()
-        fts_ids = {r[0] for r in rows}
-        if not fts_ids:
-            return {"reviews": [], "total": 0, "page": page,
-                    "per_page": per_page, "total_pages": 0}
+        conditions.append("id IN (SELECT rowid FROM reviews_fts WHERE reviews_fts MATCH ?)")
+        params.append(_fts_escape(q))
 
     # Field-specific filters
     if title:
@@ -735,12 +772,12 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
     if entry_type:
         conditions.append("entry_type = ?")
         params.append(entry_type)
+    if languages:
+        placeholders = ", ".join("?" for _ in languages)
+        conditions.append(f"language IN ({placeholders})")
+        params.extend(languages)
 
     # Build WHERE clause
-    if fts_ids is not None:
-        placeholders = ", ".join("?" for _ in fts_ids)
-        conditions.append(f"id IN ({placeholders})")
-        params.extend(fts_ids)
 
     where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
 
@@ -748,9 +785,12 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
     sort_col = _SORT_COLUMNS.get(sort, "publication_date")
     direction = "ASC" if sort_dir == "asc" else "DESC"
     order = f"ORDER BY {sort_col} {direction}, id DESC"
+    order_params = []
+    if sort == "relevance" and q:
+        order, order_params = _relevance_order(q)
 
     # Check general query cache
-    cache_key = (where, tuple(params), sort_col, direction, page, per_page)
+    cache_key = (where, tuple(params), order, page, per_page)
     now = time.time()
     cached = _query_cache.get(cache_key)
     if cached and now < cached["expires"]:
@@ -771,7 +811,7 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
 
     rows = conn.execute(
         f"SELECT * FROM reviews{where} {order} LIMIT ? OFFSET ?",
-        params + [per_page, offset],
+        params + order_params + [per_page, offset],
     ).fetchall()
 
     reviews = [dict(r) for r in rows]
@@ -793,7 +833,7 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
     # Also cache in default cache if applicable
     if _is_default_query(q, title, author, reviewer, journals, subfields,
                          year_from, year_to, access, entry_type,
-                         sort, sort_dir, page, per_page):
+                         sort, sort_dir, page, per_page, languages):
         _default_cache["data"] = result
         _default_cache["expires"] = now + 600
 
@@ -875,12 +915,19 @@ def get_metadata():
     ).fetchall()
     subfields = [{"code": r[0], "count": r[1]} for r in subfield_rows]
 
+    language_rows = conn.execute(
+        "SELECT language, COUNT(*) as cnt FROM reviews "
+        "WHERE COALESCE(language, '') != '' GROUP BY language ORDER BY cnt DESC"
+    ).fetchall()
+    languages = [{"code": r[0], "count": r[1]} for r in language_rows]
+
     data = {
         "total": total,
         "min_year": min_year,
         "max_year": max_year,
         "journals": journals,
         "subfields": subfields,
+        "languages": languages,
     }
     _metadata_cache["data"] = data
     _metadata_cache["expires"] = now + 600

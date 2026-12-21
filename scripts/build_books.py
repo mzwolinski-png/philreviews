@@ -20,6 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import db
+import assign_languages
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS books (
@@ -97,6 +98,7 @@ def make_slug(title, author_last, taken):
 
 
 def rebuild(verbose=False):
+    assign_languages.assign()   # new rows get their language before the sync
     conn = sqlite3.connect(db.DB_PATH, timeout=60)
     conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA)

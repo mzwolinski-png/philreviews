@@ -576,7 +576,7 @@ def search_page():
     if not q:
         return redirect("/", code=302)
 
-    result = db.search_reviews(q=q, sort="date", sort_dir="desc", page=page, per_page=50)
+    result = db.search_reviews(q=q, sort="relevance", page=page, per_page=50)
     slugs = db.slugs_for_reviews([r.get("book_key") for r in result["reviews"]])
 
     reviews = []
@@ -806,6 +806,9 @@ def api_reviews():
     subfield_str = request.args.get("subfield", "").strip()
     subfields = [s for s in subfield_str.split(",") if s] if subfield_str else None
 
+    language_str = request.args.get("language", "").strip()
+    languages = [x for x in language_str.split(",") if x] if language_str else None
+
     year_from = request.args.get("year_from", type=int)
     year_to = request.args.get("year_to", type=int)
     if year_from is not None:
@@ -816,7 +819,7 @@ def api_reviews():
     entry_type = request.args.get("type", "").strip() or None
 
     sort = request.args.get("sort", "date")
-    if sort not in ("date", "title", "author", "reviewer", "journal"):
+    if sort not in ("relevance", "date", "title", "author", "reviewer", "journal"):
         sort = "date"
     sort_dir = request.args.get("sort_dir", "desc")
     if sort_dir not in ("asc", "desc"):
@@ -828,7 +831,7 @@ def api_reviews():
         q=q, title=title, author=author, reviewer=reviewer,
         journals=journals, subfields=subfields,
         year_from=year_from, year_to=year_to,
-        access=access, entry_type=entry_type,
+        access=access, entry_type=entry_type, languages=languages,
         sort=sort, sort_dir=sort_dir, page=page, per_page=per_page,
     )
 

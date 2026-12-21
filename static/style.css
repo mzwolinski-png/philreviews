@@ -261,7 +261,8 @@ body {
   min-width: 200px;
   flex: 1;
 }
-#journal-select-btn {
+#journal-select-btn,
+#language-select-btn {
   width: 100%;
   padding: 0.45rem 0.6rem;
   border: 1px solid var(--line-grey);
@@ -276,10 +277,17 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#journal-select-btn:focus {
+#journal-select-btn:focus,
+#language-select-btn:focus {
   outline: none;
   border-color: var(--brand);
   box-shadow: 0 0 0 2px rgba(26, 58, 92, 0.15);
+}
+.language-filter-wrap { min-width: 150px; }
+.option-count {
+  margin-left: auto;
+  color: var(--ink-7);
+  font-variant-numeric: tabular-nums;
 }
 .journal-dropdown {
   display: none;
@@ -490,6 +498,7 @@ body {
   font-size: 0.85rem;
   color: var(--ink-3);
 }
+#sort-by { margin-right: 0.75rem; }
 .per-page-wrap select {
   padding: 0.25rem 0.4rem;
   border: 1px solid var(--line-grey);
