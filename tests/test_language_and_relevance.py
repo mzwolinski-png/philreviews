@@ -91,8 +91,25 @@ class Search(unittest.TestCase):
     def test_relevance_without_words_is_newest_first(self):
         self.assertEqual(self.titles(sort="relevance"), self.titles(sort="date"))
 
+    def test_the_last_word_may_be_cut_short(self):
+        self.assertEqual(self.titles(q="goodm"), ["Republic of Letters"])
+        self.assertEqual(self.titles(q="rosen stud"), ["Plato's Republic: A Study"])
+        self.assertEqual(self.titles(q="stud rosen"), [])      # only the last word
+
+    def test_whole_words_come_before_longer_ones(self):
+        # "new" is a reviewer's whole surname, and starts two others
+        found = [r["reviewer_last_name"]
+                 for r in db.search_reviews(q="new", sort="relevance")["reviews"]]
+        self.assertEqual(found[0], "New")
+        self.assertEqual(sorted(found), ["New", "Newer", "Newest"])
+
+    def test_a_short_ending_is_not_extended(self):
+        self.assertEqual(db._fts_escape("Kant's"), '"Kant\'s"')
+        self.assertEqual(db._fts_escape("on be"), '"on" "be"')
+        self.assertEqual(db._fts_escape("rawl"), '"rawl"*')
+
     def test_odd_queries_do_not_fail(self):
-        for q in ("100%", "_", '"', "עיון", "a:b", "(", "*"):
+        for q in ("rawl*", "...", "c++", "100%", "_", '"', "עיון", "a:b", "(", "*"):
             db.search_reviews(q=q, sort="relevance")
 
     def test_rebuild_stamps_languages_and_the_filter_uses_them(self):

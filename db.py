@@ -670,16 +670,20 @@ def _relevance_order(q):
     Best first: the book called exactly that, or books by the author of that
     name; titles that start with the words; titles that contain them as a
     phrase; all the words somewhere in title and author ("rawls theory of
-    justice"); reviews by that reviewer; anything else (a journal's name).
+    justice"); reviews by that reviewer; the same two again for a word cut short
+    ("rawl"); anything else (a journal's name).
     Within a step the most-reviewed book comes first, its reviews together,
     newest first.
 
     book_key is "normalised title|author surname", accents folded, so a search
     for "etre et neant" finds the book.
     """
-    fts = _fts_escape(q)
-    by_book = "{book_title book_author_first_name book_author_last_name} : (" + fts + ")"
-    by_reviewer = "{reviewer_first_name reviewer_last_name} : (" + fts + ")"
+    book = "{book_title book_author_first_name book_author_last_name} : (%s)"
+    reviewer = "{reviewer_first_name reviewer_last_name} : (%s)"
+    whole, partial = _fts_escape(q, partial=False), _fts_escape(q)
+    matches = [book % whole, reviewer % whole]
+    if partial != whole:
+        matches += [book % partial, reviewer % partial]
     folded = unicodedata.normalize("NFKD", q)
     folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
     key = re.sub(r"[^a-z0-9]+", " ", folded.lower().replace("&", " and ")).strip()
@@ -695,12 +699,11 @@ def _relevance_order(q):
         params = [f"{key}|%", f"%|{key}", f"{literal}:%", literal,
                   f"{key} %", f"the {key}%",
                   f"% {key} %", f"% {key}|%"]
-    steps += [
-        "WHEN id IN (SELECT rowid FROM reviews_fts WHERE reviews_fts MATCH ?) THEN 3",
-        "WHEN id IN (SELECT rowid FROM reviews_fts WHERE reviews_fts MATCH ?) THEN 4",
-    ]
-    params += [by_book, by_reviewer]
-    order = ("ORDER BY CASE " + " ".join(steps) + " ELSE 5 END, "
+    for n, match in enumerate(matches, 3):
+        steps.append("WHEN id IN (SELECT rowid FROM reviews_fts "
+                     f"WHERE reviews_fts MATCH ?) THEN {n}")
+        params.append(match)
+    order = ("ORDER BY CASE " + " ".join(steps) + " ELSE 9 END, "
              "(SELECT review_count FROM books WHERE books.book_key = reviews.book_key) DESC, "
              "book_key, publication_date DESC, id DESC")
     return order, params
@@ -934,28 +937,25 @@ def get_metadata():
     return data
 
 
-def _fts_escape(q: str) -> str:
-    """Escape an FTS5 query string for safe matching.
+def _fts_escape(q: str, partial: bool = True) -> str:
+    """Turn what someone typed into a safe FTS5 query.
 
-    Wraps each token in double quotes to avoid FTS syntax errors,
-    then appends * for prefix matching on the last token.
+    Each word goes in double quotes, so nothing in it is read as FTS syntax.
+    The last word also matches longer words that start with it ("rawl" finds
+    Rawls), unless `partial` is False or it ends in fewer than three letters
+    ("kant's" should not match "Kant sagt").
     """
-    # Remove FTS special characters
-    tokens = q.strip().split()
-    if not tokens:
-        return '""'
     escaped = []
-    for t in tokens:
-        # Strip characters that are special in FTS5 (but keep apostrophes
-        # so possessive searches like "Kant's" work correctly)
+    for t in q.split():
+        # Apostrophes stay, so possessive searches like "Kant's" work
         clean = t.replace('"', '').replace('*', '')
         if clean:
             escaped.append(f'"{clean}"')
     if not escaped:
         return '""'
-    # Add prefix match on last token for partial matching
-    last = escaped[-1]
-    escaped[-1] = last[:-1] + '*"'  # "word" -> "word*"
+    # The * must follow the closing quote: inside the quotes FTS5 ignores it
+    if partial and re.search(r"[^\W_]{3,}\W*$", escaped[-1]):
+        escaped[-1] += "*"
     return " ".join(escaped)
 
 
