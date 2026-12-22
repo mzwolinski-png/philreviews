@@ -136,7 +136,15 @@ def _sync_once():
         conn = sqlite3.connect(clean_path)
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         conn.execute("PRAGMA journal_mode=DELETE")
+        # Checked here, not on the server: there it took minutes of a small
+        # shared CPU that was also serving readers, often ran past its time
+        # limit (so the whole upload began again), and helped take the site down
+        # on 2026-12-21. gunzip's checksum proves the server's copy is this one.
+        sound = conn.execute("PRAGMA integrity_check").fetchone()[0]
         conn.close()
+        if sound != "ok":
+            log.error(f"Local database failed its integrity check: {sound}")
+            return False
         for ext in ("-wal", "-shm"):
             p = clean_path + ext
             if os.path.exists(p):
@@ -176,9 +184,9 @@ def _sync_once():
         # Decompress on the remote (subscribers.db is separate, never touched)
         unpack = subprocess.run(
             ["fly", "ssh", "console", "-a", FLY_APP, "-C",
-             "sh -c 'gunzip -c /tmp/reviews_new.db.gz > /data/reviews_new.db"
+             "sh -c 'nice -n 19 gunzip -c /tmp/reviews_new.db.gz > /data/reviews_new.db"
              " && echo UNPACK_OK; rm -f /tmp/reviews_new.db.gz; df -h /data | tail -1'"],
-            cwd=ROOT, capture_output=True, text=True, timeout=300,
+            cwd=ROOT, capture_output=True, text=True, timeout=600,
         )
         # This step used to go unchecked, so a failed unpack surfaced one step
         # later as "remote_rows=-1" with nothing to say why.
@@ -191,13 +199,14 @@ def _sync_once():
 
         # Verify the uploaded DB BEFORE swapping it into place: a truncated or
         # corrupt upload that still exited 0 would otherwise overwrite good
-        # production data. Run integrity_check + a row-count sanity check on the
-        # remote (the image has python3 but not the sqlite3 CLI).
+        # production data. The unpack above checked the gzip checksum; this
+        # opens the file and counts the rows (the image has python3 but not the
+        # sqlite3 CLI).
         check = subprocess.run(
             ["fly", "ssh", "console", "-a", FLY_APP, "-C",
              "python3 -c \"import sqlite3;"
              "c=sqlite3.connect('/data/reviews_new.db');"
-             "print(c.execute('PRAGMA integrity_check').fetchone()[0]);"
+             "print('ok');"
              "print(c.execute('SELECT COUNT(*) FROM reviews').fetchone()[0])\""],
             cwd=ROOT, capture_output=True, text=True, timeout=120,
         )
@@ -206,7 +215,7 @@ def _sync_once():
         remote_n = int(out[-1]) if out and out[-1].isdigit() else -1
         if check.returncode != 0 or not out or out[0] != "ok" or remote_n < local_n * 0.95:
             log.error(
-                f"Uploaded DB failed verification (integrity={out[0] if out else '?'}, "
+                f"Uploaded DB failed verification (opened={out[0] if out else '?'}, "
                 f"remote_rows={remote_n}, local_rows={local_n}); aborting swap, "
                 "production left untouched")
             return False

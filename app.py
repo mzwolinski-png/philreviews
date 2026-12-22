@@ -74,9 +74,23 @@ _CRAWLER_WINDOW = 60      # ... per this many seconds, per crawler
 _CRAWLER_EXEMPT = ("/robots.txt", "/sitemap", "/health", "/static/")
 
 
+# A scraper that hides behind made-up browsers and a new address for every
+# request took the site down on 2026-12-21. It claimed Chrome 86 to 89, years out
+# of date; the last Chrome for Windows 7 is 109, so hardly any reader has one
+# that old. All such visits share one crawler's allowance.
+_OLD_CHROME_RE = re.compile(r"\bChrome/(\d+)\.")
+_OLDEST_CHROME = 100
+
+
 def _crawler_name(user_agent):
-    m = _CRAWLER_RE.search(user_agent or "")
-    return m.group(1).lower() if m else None
+    ua = user_agent or ""
+    m = _CRAWLER_RE.search(ua)
+    if m:
+        return m.group(1).lower()
+    m = _OLD_CHROME_RE.search(ua)
+    if m and int(m.group(1)) < _OLDEST_CHROME:
+        return "outdated-chrome"
+    return None
 
 
 @app.before_request
