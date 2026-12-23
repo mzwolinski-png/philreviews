@@ -18,6 +18,14 @@ gzip -f "$BACKUP_DIR/reviews-$TIMESTAMP.db"
 
 echo "Backup created: $BACKUP_FILE ($(du -h "$BACKUP_FILE" | cut -f1))"
 
+# The record of which digests and alerts have gone out (hashed addresses only).
+# Without it, a restored or new machine could mail people twice.
+MAIL_DB="$(dirname "$DB_PATH")/mail_delivery.db"
+if [ -f "$MAIL_DB" ]; then
+    sqlite3 "$MAIL_DB" ".backup '$BACKUP_DIR/mail_delivery.db'"
+    echo "Mail history backed up"
+fi
+
 # Prune old backups, keeping the most recent $KEEP. NOTE: BACKUP_DIR contains
 # spaces ("My Drive/My Documents"), so the old `xargs rm -f` split every path on
 # whitespace and silently deleted nothing — backups accumulated for months. Use
