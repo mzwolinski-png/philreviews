@@ -5,6 +5,14 @@
 set -euo pipefail
 umask 077
 
+# A backup that quietly stops is worse than none: say so by email.
+cd "$(dirname "$0")/.."
+warn() {
+    /usr/bin/python3 -W ignore -c 'from notify import send_email
+send_email("[PhilReviews] Weekly backup failed", "Check logs/backup_stderr.log on the Mac, then run: bash scripts/backup_db.sh")' || true
+}
+trap warn ERR
+
 DB_PATH="/Users/mzwolinski/PhilReview/reviews.db"
 BACKUP_DIR="/Users/mzwolinski/My Drive/My Documents/PhilReviews-backups"
 TIMESTAMP=$(date +%Y-%m-%d)
@@ -44,7 +52,7 @@ ls -lh "$BACKUP_DIR"/reviews-*.db.gz 2>/dev/null
 if [[ -n "${PHILREVIEWS_BACKUP_KEY:-}" || -n "${PHILREVIEWS_PRIVATE_DIR:-}" ]]; then
     : "${PHILREVIEWS_BACKUP_KEY:?Set the owner-only backup key path}"
     : "${PHILREVIEWS_PRIVATE_DIR:?Set a dedicated backup directory}"
-    "${PHILREVIEWS_BACKUP_PYTHON:-python3}" "$(dirname "$0")/private_backup.py" \
+    "${PHILREVIEWS_BACKUP_PYTHON:-python3}" scripts/private_backup.py \
         --key "$PHILREVIEWS_BACKUP_KEY" backup --app "${FLY_APP:-philreviews}" \
         "$PHILREVIEWS_PRIVATE_DIR"
 fi

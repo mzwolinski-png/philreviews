@@ -60,11 +60,11 @@ def cipher(key):
 
 def validate(data):
     # Writing to a private temp directory also supports snapshots originally
-    # created in WAL mode. Only a complete, readable database may be restored.
+    # created in WAL mode, which older SQLite cannot open read-only. Only a complete, readable database may be restored.
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "check.db"
         path.write_bytes(data)
-        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as conn:
+        with closing(sqlite3.connect(path)) as conn:
             if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 raise ValueError("Invalid SQLite snapshot")
             for table, fields in (("subscribers", "email,token,verified,subfields"),

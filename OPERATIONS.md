@@ -55,7 +55,7 @@ The existing weekly backup also keeps the local `mail_delivery.db` when present.
 
 ## Separate subscription backups on the publishing Mac
 
-The new step is **off by default**. It requires a Python 3.12 environment with `requirements-backup.txt`, an authenticated Fly CLI and an explicitly chosen private destination. First run the local recovery tests. They use fake addresses and a simulated Fly transport.
+The new step is off by default in a fresh checkout. On the publishing Mac it has been on since 23 December 2026: the key and the environment are in `~/.philreviews`, and the archives go to `PhilReviews-private-backups` beside the catalog backups on Google Drive. It requires a Python environment (3.9 or later) with `requirements-backup.txt`, an authenticated Fly CLI and an explicitly chosen private destination. First run the local recovery tests. They use fake addresses and a simulated Fly transport.
 
 ```sh
 python -m pip install -r requirements-backup.txt

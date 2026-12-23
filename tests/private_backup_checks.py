@@ -42,6 +42,11 @@ class Recovery(unittest.TestCase):
         self.assertEqual(command[:2], ["python3", "-c"])
         source = command[2].replace("file:/data/subscribers.db", self.live.as_uri())
         self.assertNotIn("/data/subscribers.db", source)
+        if not hasattr(sqlite3.Connection, "serialize"):
+            # The web image runs 3.12. On the Mac's 3.9, use a file for the same step.
+            copy = str(self.root / "server-copy.db")
+            source = source.replace("':memory:'", repr(copy)).replace(
+                "snapshot.serialize()", f"(snapshot.close(), open({copy!r},'rb').read())[1]")
         output = subprocess.check_output([sys.executable, "-c", source])
         result = mock.Mock(stdout=b"Connecting...\n" + output)
         patch = mock.patch.object(backup.subprocess, "run", return_value=result)
