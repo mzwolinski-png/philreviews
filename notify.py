@@ -291,6 +291,5 @@ def send_missed_run_alert(script_name: str, last_run: str):
         f"The machine may have been asleep during the scheduled window.\n"
         f"Run manually with:\n"
         f"  cd ~/PhilReview && python3 update.py\n"
-        f"  cd ~/PhilReview && python3 scripts/weekly_update.py\n"
     )
     send_email(subject, body)

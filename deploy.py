@@ -186,9 +186,9 @@ def _transfer(archive, expected, previous):
     remote_gz = f"/tmp/reviews-{release}.db.gz"
     remote_db = f"/data/reviews-{release}.db"
     try:
-        # A sync killed midway never reaches the cleanup below, and its unpacked
-        # copy (~430 MB) would leave the 1 GB volume no room for this one. The
-        # publication lock means nothing else is using these files.
+        # A sync killed midway never reaches the cleanup below. Each unpacked copy
+        # is ~430 MB and has its own name, so they would pile up until the 3 GB
+        # volume was full. The publication lock means nothing else is using them.
         _console("sh -c 'rm -f /tmp/reviews-*.db.gz /data/reviews-*.db'")
         subprocess.run(["fly", "ssh", "sftp", "shell", "-a", FLY_APP],
                        input=f"put {archive} {remote_gz}\n", cwd=ROOT, capture_output=True,
