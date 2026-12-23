@@ -1,5 +1,6 @@
 """The Discover page and the RSS feeds."""
 import unittest
+import unittest.mock
 import xml.etree.ElementTree as ET
 from contextlib import closing
 from datetime import date, timedelta
@@ -16,6 +17,58 @@ def setUpModule():
 
 def ago(days):
     return (date.today() - timedelta(days=days)).isoformat()
+
+
+class Symposia(unittest.TestCase):
+    def setUp(self):
+        self.client = app.app.test_client()
+        with closing(db._connect()) as c, c:
+            c.execute("DELETE FROM reviews")
+        for title, last, journal, day, sub, who in (
+                ("Fair Play", "Rowe", "Ethics", "2019-03-01", "ethics", ("Ann Peláez", "Bo Li", "Rowe")),
+                ("Old Law", "Hart", "Mind & Co", "1998-01-01", "legal", ("Cy Dow", "Di Eng")),
+                ("Undated", "Nix", "Syndicate", "", "political", ("Ed Fox", "Flo Gee")),
+                ("Alone", "Solo", "Ethics", "2020-01-01", "ethics", ("Gus Hay",))):
+            for w in who:
+                first, _, surname = w.rpartition(" ")
+                db.insert_review(dict(
+                    book_title=title + (" [Author's Reply]" if w == last else ""), book_author_last_name=last,
+                    reviewer_first_name=first, reviewer_last_name=surname, publication_source=journal,
+                    publication_date=day, entry_type="symposium", symposium_group=f"{journal}|{title}",
+                    subfield_primary=sub, review_link=f"https://example.org/{title}/{w}"))
+        build_books.rebuild()
+        db.invalidate_caches()
+
+    def titles(self, query=""):
+        res = self.client.get("/symposia" + query)
+        self.assertEqual(res.status_code, 200)
+        html = res.get_data(as_text=True)
+        return [t for t in ("Fair Play", "Old Law", "Undated", "Alone") if f">{t}</a>" in html], html
+
+    def test_lists_and_filters(self):
+        found, html = self.titles()
+        self.assertEqual(found, ["Fair Play", "Old Law", "Undated"])   # one piece is no symposium
+        self.assertLess(html.index(">Old Law<"), html.index(">Undated<"))
+        self.assertIn("With Ann Peláez, Bo Li<", html)
+        self.assertIn("3 contributions &middot; author&rsquo;s reply", html)
+        self.assertNotIn("noindex", html)
+        for query, want in (("?journal=Mind+%26+Co", ["Old Law"]), ("?subfield=ethics", ["Fair Play"]),
+                            ("?from=2010", ["Fair Play"]), ("?to=2000", ["Old Law"]), ("?from=x&to=", None),
+                            ("?q=pelaez", ["Fair Play"]), ("?q=hart&subfield=ethics", []), ("?page=99", None)):
+            got, page = self.titles(query)
+            self.assertEqual(got, found if want is None else want, query)
+            self.assertEqual("noindex" in page, want is not None, query)
+        self.assertEqual(self.client.get("/symposia?subfield=nope").status_code, 404)
+
+    def test_pages_keep_the_filters(self):
+        with unittest.mock.patch.object(app, "SYMPOSIA_PER_PAGE", 1):
+            html = self.titles("?q=o&from=1990")[1]
+        self.assertIn('href="/symposia?q=o&amp;from=1990&amp;page=2"', html)
+
+    def test_linked_from_journal_and_subfield(self):
+        self.assertIn('href="/symposia?journal=Ethics">1 book symposium</a>', self.client.get("/journal/Ethics").get_data(as_text=True))
+        self.assertIn('href="/symposia?subfield=legal">1 book symposium</a>', self.client.get("/subfield/legal").get_data(as_text=True))
+        self.assertIn("/symposia</loc>", self.client.get("/sitemap-pages.xml").get_data(as_text=True))
 
 
 class Discover(unittest.TestCase):

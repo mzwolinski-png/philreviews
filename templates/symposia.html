@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    {% include 'theme_start.html' %}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Book symposia in philosophy{% if page > 1 %} (page {{ page }}){% endif %} — PhilReviews</title>
+    <meta name="description" content="Book symposia from philosophy journals, with every contributor, by journal, subfield and year.">
+    <link rel="canonical" href="{{ BASE_URL }}/symposia{% if page > 1 and not chosen %}?page={{ page }}{% endif %}">
+    {% if chosen %}<meta name="robots" content="noindex, follow">{% endif %}
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Book symposia in philosophy — PhilReviews">
+    <meta property="og:description" content="Browse by journal, subfield and year.">
+    <meta property="og:url" content="{{ BASE_URL }}/symposia">
+    <meta property="og:image" content="https://philreviews.org/static/og-image.png">
+    <link rel="alternate" type="application/rss+xml" title="New book symposia" href="{{ url_for('feed_symposia') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='symposia4') }}">
+    <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+
+{% include 'masthead.html' %}
+
+<div class="container discover">
+    <nav class="breadcrumb"><a href="/">Home</a> &rsaquo; Symposia</nav>
+    <h1 class="page-title">Book symposia</h1>
+    <p>Several philosophers discuss one book in the same journal, often with a reply by its author.</p>
+
+    <form class="symposia-filter" method="get" action="/symposia">
+        <label>Book, author or contributor <input type="search" name="q" value="{{ chosen.q }}"></label>
+        <label>Journal <select name="journal"><option value="">All journals</option>
+            {% for name, n in journals %}<option value="{{ name }}"{% if name == chosen.journal %} selected{% endif %}>{{ name }} ({{ n }})</option>
+            {% endfor %}</select></label>
+        <label>Subfield <select name="subfield"><option value="">All subfields</option>
+            {% for code, name, n in subfields %}<option value="{{ code }}"{% if code == chosen.subfield %} selected{% endif %}>{{ name }} ({{ n }})</option>
+            {% endfor %}</select></label>
+        <div class="years"><label>From <input type="number" name="from" inputmode="numeric" min="1800" max="2100" placeholder="{{ first_year }}" value="{{ chosen.from }}"></label>
+        <label>To <input type="number" name="to" inputmode="numeric" min="1800" max="2100" placeholder="{{ last_year }}" value="{{ chosen.to }}"></label></div>
+        <button type="submit" class="quick-action-btn">Show</button>
+    </form>
+
+    <p class="muted" role="status">{{ "{:,}".format(total) }} symposi{{ 'um' if total == 1 else 'a' }}{% if total_pages > 1 %} &middot; page {{ page }} of {{ total_pages }}{% endif %}{% if chosen %} &middot; <a href="/symposia">Clear</a>{% endif %}</p>
+
+    {% if symposia %}
+    <ul class="plain-list">
+        {% for s in symposia %}
+        <li><a href="/book/{{ s.slug }}#{{ s.anchor }}">{{ s.title }}</a>{% if s.author %} <span class="by">{{ s.author }}</span>{% endif %}
+            <div class="muted"><em>{{ s.publication_source }}</em>{% if s.date %}, {{ s.date }}{% endif %} &middot; {{ s.pieces }} contributions{% if s.reply %} &middot; author&rsquo;s reply{% endif %}{% if s.open_pieces %} &middot; {{ 'open access' if s.open_pieces == s.pieces else s.open_pieces ~ ' open access' }}{% endif %}</div>
+            {% if s.contributors %}<div class="muted">With {{ s.contributors[:8] | join(', ') }}{% if s.contributors | length > 8 %} and {{ s.contributors | length - 8 }} more{% endif %}</div>{% endif %}</li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>No symposium matches. Try fewer words, a wider span of years, or <a href="/symposia">see them all</a>.</p>
+    {% endif %}
+
+    {% if total_pages > 1 %}
+    <nav class="server-pagination" aria-label="Pages">
+        {% if page > 1 %}<a href="{{ page_url(page - 1) }}" class="page-btn" rel="prev">&laquo; Newer</a>{% endif %}
+        <span class="page-btn active" aria-current="page">{{ page }}</span>
+        {% if page < total_pages %}<a href="{{ page_url(page + 1) }}" class="page-btn" rel="next">Older &raquo;</a>{% endif %}
+    </nav>
+    {% endif %}
+
+    <p>New ones appear in the <a href="{{ url_for('feed_symposia') }}">symposia RSS feed</a>.</p>
+</div>
+
+{% include 'footer.html' %}
+
+{% include 'theme_toggle.html' %}
+</body>
+</html>

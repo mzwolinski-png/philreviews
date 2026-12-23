@@ -8,7 +8,7 @@ import time
 from collections import Counter, defaultdict, deque
 from contextlib import closing
 from email.utils import format_datetime
-from urllib.parse import quote, quote_plus, urlsplit
+from urllib.parse import quote, quote_plus, urlencode, urlsplit
 
 from flask import Flask, render_template, request, jsonify, make_response, abort, redirect, url_for
 from markupsafe import escape
@@ -425,6 +425,52 @@ def discover():
     return resp
 
 
+SYMPOSIA_PER_PAGE = 50
+
+
+@app.route("/symposia")
+def symposia_index():
+    """Every book symposium, by journal, subfield and year."""
+    args = request.args
+    q, journal, subfield = (args.get(k, "").strip() for k in ("q", "journal", "subfield"))
+    if subfield and subfield not in SUBFIELD_NAMES:
+        abort(404)
+    lo, hi = args.get("from", type=int), args.get("to", type=int)
+    everything = db.all_symposia()
+    journals = Counter(s["publication_source"] for s in everything)
+    subfields = Counter(c for s in everything for c in s["subfields"])
+    years = [int(s["first_date"][:4]) for s in everything if s["first_date"]]
+    words = db.book_words(q).split()
+
+    def wanted(s):
+        year = int(s["first_date"][:4]) if s["first_date"] else None
+        return ((not journal or s["publication_source"] == journal)
+                and (not subfield or subfield in s["subfields"])
+                and (lo is None or (year is not None and year >= lo))
+                and (hi is None or (year is not None and year <= hi))
+                and all(w in s["words"] for w in words))
+
+    found = [s for s in everything if wanted(s)]
+    pages = max(1, -(-len(found) // SYMPOSIA_PER_PAGE))
+    page = min(max(1, args.get("page", 1, type=int)), pages)
+    chosen = {k: v for k, v in (("q", q), ("journal", journal), ("subfield", subfield), ("from", lo), ("to", hi))
+              if v not in ("", None)}
+    resp = make_response(render_template(
+        "symposia.html", page_url=lambda n: "/symposia?" + urlencode({**chosen, "page": n}), total=len(found), page=page, total_pages=pages, chosen=chosen,
+        symposia=_symposium_rows(found[(page - 1) * SYMPOSIA_PER_PAGE:page * SYMPOSIA_PER_PAGE]),
+        journals=sorted(journals.items(), key=lambda j: re.sub(r"^The ", "", j[0]).lower()),
+        subfields=[(c, name, subfields[c]) for c, name in SUBFIELD_NAMES.items() if subfields[c]],
+        first_year=min(years, default=""), last_year=max(years, default=""), BASE_URL=BASE_URL))
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
+
+
+def _symposium_count(**which):
+    """How many symposia a journal or subfield page can point to."""
+    return sum(all(v in s["subfields"] if k == "subfield" else s["publication_source"] == v
+                   for k, v in which.items()) for s in db.all_symposia())
+
+
 def _feed(title, page, items):
     """RSS 2.0. Text outside XML's character set would make the feed unreadable."""
     def x(text):
@@ -762,7 +808,7 @@ def journal_page(name):
     reviews = with_book_links(result["reviews"])
     resp = make_response(render_template(
         "journal.html",
-        journal_name=name, journal_id=db.journal_id(name),
+        journal_name=name, journal_id=db.journal_id(name), symposia=_symposium_count(journal=name),
         reviews=reviews,
         total=result["total"],
         page=result["page"],
@@ -793,7 +839,7 @@ def subfield_page(code):
     resp = make_response(render_template(
         "subfield.html",
         subfield_code=code,
-        subfield_name=SUBFIELD_NAMES[code],
+        subfield_name=SUBFIELD_NAMES[code], symposia=_symposium_count(subfield=code),
         reviews=reviews,
         total=result["total"],
         page=result["page"],
@@ -1041,6 +1087,7 @@ def sitemap():
     xml.append(f'<url><loc>{BASE_URL}/journals</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>')
     xml.append(f'<url><loc>{BASE_URL}/subfields</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>')
     xml.append(f'<url><loc>{BASE_URL}/discover</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>')
+    xml.append(f'<url><loc>{BASE_URL}/symposia</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>')
     xml.append(f'<url><loc>{BASE_URL}/about</loc><changefreq>monthly</changefreq></url>')
     xml.append(f'<url><loc>{BASE_URL}/changelog</loc><changefreq>weekly</changefreq><priority>0.3</priority></url>')
     # Subfield pages

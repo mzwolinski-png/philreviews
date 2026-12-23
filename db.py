@@ -1573,6 +1573,52 @@ def new_symposia(until, subfield=None, language=None, limit=12):
     return _hourly(("symposia", until, subfield, language, limit), run)
 
 
+def all_symposia():
+    """Every symposium, newest first, undated ones last. About a thousand: small
+    enough to keep in memory and filter there."""
+    def run():
+        conn = _get_read_conn()
+        conn.row_factory = sqlite3.Row
+        groups = {}
+        for r in conn.execute("""
+                SELECT r.symposium_group, r.book_key, b.slug, b.title, b.author_first, b.author_last,
+                       r.book_title, r.publication_source, r.publication_date, r.reviewer_first_name,
+                       r.reviewer_last_name, r.contribution_title, r.access_type,
+                       r.subfield_primary, r.subfield_secondary
+                FROM reviews r JOIN books b USING(book_key)
+                WHERE r.entry_type = 'symposium' AND r.symposium_group != '' ORDER BY r.id"""):
+            groups.setdefault((r["symposium_group"], r["book_key"]), []).append(r)
+        out = []
+        for rows in groups.values():
+            if len(rows) < 2:   # listed as an ordinary review on its book's page
+                continue
+            first, people, roles = rows[0], {}, set()
+            for r in rows:
+                role = split_symposium_label(r["book_title"])[1]
+                roles.add(role.split(" to ")[0])
+                name = " ".join(x for x in ((r["reviewer_first_name"] or "").strip(),
+                                            (r["reviewer_last_name"] or "").strip()) if x)
+                if name and not role:
+                    people[name] = None
+            item = {k: first[k] for k in ("symposium_group", "slug", "title", "author_first", "author_last",
+                                          "publication_source")}
+            item.update(
+                pieces=len(rows), contributors=list(people),
+                first_date=min((r["publication_date"] or "" for r in rows if (r["publication_date"] or "") > "1"), default=""),
+                reply="Author's Reply" in roles or "Author’s Reply" in roles,
+                open_pieces=sum((r["access_type"] or "").lower() == "open" for r in rows),
+                subfields={c for r in rows for c in (r["subfield_primary"], r["subfield_secondary"]) if c})
+            item["words"] = book_words(" ".join(
+                [first["title"], first["author_first"] or "", first["author_last"] or "", first["publication_source"] or ""]
+                + [" ".join((r["reviewer_first_name"] or "", r["reviewer_last_name"] or "", r["contribution_title"] or ""))
+                   for r in rows]))
+            out.append(item)
+        out.sort(key=lambda s: s["title"].lower())
+        out.sort(key=lambda s: s["first_date"], reverse=True)
+        return out
+    return _hourly(("all symposia",), run)
+
+
 def recent_open(until, subfield=None, language=None, limit=12):
     clause, params = _only(subfield, language)
 
