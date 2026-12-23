@@ -15,6 +15,7 @@
   // False until the reader picks an order; until then a search shows the best
   // match first and everything else the newest first.
   let sortChosen = false;
+  const openBooks = new Set();
   let currentController = null;
 
   const SUBFIELD_NAMES = {
@@ -102,12 +103,60 @@
       sourcesGrid: $("sources-grid"),
       sourceTotal: $("source-total"),
       shareBtn: $("share-search"),
+      groupBooks: $("group-books"),
+      filtersToggle: $("filters-toggle"),
+      sourcePanel: $("source-panel"),
+      sourceQuery: $("source-query"),
+      results: $("results"),
     };
 
-    await fetchMetadata();
+    if (await fetchMetadata() === false) return; // Leave the GET form and server rows usable.
+    document.body.classList.add("enhanced");
+
+    $("search-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      clearTimeout(timer);
+      state.page = 1;
+      syncToUrl();
+      fetchAndRender(true);
+    });
+    document.querySelectorAll('a[href="#results"]').forEach(link => {
+      link.addEventListener("click", event => {
+        event.preventDefault();
+        focusResults();
+      });
+    });
+    els.groupBooks.addEventListener("change", () => {
+      state.page = 1;
+      syncToUrl();
+      fetchAndRender();
+    });
+    els.filtersToggle.addEventListener("click", () => {
+      const show = $("filter-panel").classList.toggle("open");
+      els.filtersToggle.setAttribute("aria-expanded", String(show));
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      for (const [panel, button] of [[els.journalDropdown, els.journalBtn],
+            [els.subfieldDropdown, els.subfieldBtn], [els.languageDropdown, els.languageBtn]]) {
+        if (panel.classList.contains("open")) {
+          panel.classList.remove("open");
+          button.setAttribute("aria-expanded", "false");
+          button.focus();
+          return;
+        }
+      }
+      if (!els.sourcePanel.hidden) showSources(false);
+      else if ($("filter-panel").classList.contains("open") && els.filtersToggle.offsetWidth) {
+        $("filter-panel").classList.remove("open");
+        els.filtersToggle.setAttribute("aria-expanded", "false");
+        els.filtersToggle.focus();
+      }
+    });
 
     els.advancedToggle.addEventListener("click", () => {
       const open = els.advancedPanel.classList.toggle("open");
+      els.advancedToggle.setAttribute("aria-expanded", String(open));
       els.advancedToggle.textContent = open ? "Hide Advanced Search" : "Advanced Search";
     });
 
@@ -263,25 +312,13 @@
         syncToUrl();
         fetchAndRender();
       };
-      th.addEventListener("click", sortBy);
-      th.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sortBy(); }
-      });
+      const sortButton = th.querySelector("button");
+      sortButton.disabled = false;
+      sortButton.addEventListener("click", sortBy);
     });
 
-    const sourcesToggle = $("sources-toggle");
-    if (sourcesToggle) {
-      sourcesToggle.addEventListener("click", () => {
-        const icon = sourcesToggle.querySelector(".toggle-icon");
-        if (els.sourcesGrid.style.display === "none") {
-          els.sourcesGrid.style.display = "flex";
-          if (icon) icon.classList.add("open");
-        } else {
-          els.sourcesGrid.style.display = "none";
-          if (icon) icon.classList.remove("open");
-        }
-      });
-    }
+    $("sources-toggle").addEventListener("click", () => showSources(els.sourcePanel.hidden));
+    els.sourceQuery.addEventListener("input", filterSources);
 
     const recentBtn = $("browse-recent");
     if (recentBtn) {
@@ -291,8 +328,8 @@
         state.sortDir = "desc";
         state.page = 1;
         syncToUrl();
-        fetchAndRender();
-        document.querySelector(".table-wrap").scrollIntoView({ behavior: "smooth" });
+        showSources(false, false);
+        fetchAndRender(true);
       });
     }
 
@@ -302,13 +339,41 @@
     });
 
     readFromUrl();
-    fetchAndRender();
+    await fetchAndRender();
+    // The filters and rows above it have just changed the page's height.
+    if (window.location.hash === "#subscribe") {
+      $("subscribe").scrollIntoView({ behavior: "instant" });
+    }
   });
+
+  function focusResults() {
+    els.results.focus({ preventScroll: true });
+    els.results.scrollIntoView({ block: "start" });
+  }
+
+  function filterSources() {
+    const q = els.sourceQuery.value.trim().toLocaleLowerCase();
+    let count = 0;
+    els.sourcesGrid.querySelectorAll(".source-card").forEach(btn => {
+      btn.hidden = !btn.dataset.journal.toLocaleLowerCase().includes(q);
+      if (!btn.hidden) count += 1;
+    });
+    $("source-empty").hidden = count !== 0;
+  }
+
+  function showSources(show, moveFocus = true) {
+    const button = $("sources-toggle");
+    els.sourcePanel.hidden = !show;
+    button.setAttribute("aria-expanded", String(show));
+    button.querySelector(".toggle-icon").classList.toggle("open", show);
+    if (moveFocus) (show ? els.sourceQuery : button).focus();
+  }
 
   /* ---------- API calls ---------- */
   async function fetchMetadata() {
     try {
       const resp = await fetch("/api/metadata?v=search2");
+      if (!resp.ok) throw new Error("Metadata unavailable");
       const data = await resp.json();
       totalReviews = data.total;
 
@@ -390,7 +455,7 @@
           '<span class="source-count">' + j.count.toLocaleString() + '</span></button>';
       });
       els.sourcesGrid.innerHTML = sourcesHtml;
-      els.sourceTotal.textContent = "(" + data.journals.length + " journals)";
+      els.sourceTotal.textContent = "(" + data.journals.length + " journals and other sources)";
 
       els.sourcesGrid.querySelectorAll(".source-card").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -402,16 +467,17 @@
           state.sortDir = "desc";
           state.page = 1;
           syncToUrl();
-          fetchAndRender();
-          document.querySelector(".table-wrap").scrollIntoView({ behavior: "smooth" });
+          showSources(false, false);
+          fetchAndRender(true);
         });
       });
     } catch (e) {
       console.error("Failed to fetch metadata:", e);
+      return false;
     }
   }
 
-  async function fetchAndRender() {
+  async function fetchAndRender(moveFocus = false) {
     if (currentController) currentController.abort();
     currentController = new AbortController();
 
@@ -439,12 +505,17 @@
         syncToUrl(true);
       }
       els.loading.style.display = "none";
+      openBooks.clear();
+      state.expandedId = null;
       renderResults(data);
+      if (moveFocus) focusResults();
     } catch (e) {
       if (e.name === "AbortError") return;
       console.error("Failed to fetch reviews:", e);
       els.loading.style.display = "none";
       els.tbody.innerHTML = "";
+      els.resultCount.textContent = "";
+      els.pagination.innerHTML = "";
       if (els.resultsMessage) {
         els.resultsMessage.textContent = "Something went wrong loading reviews. Please try again.";
         els.resultsMessage.hidden = false;
@@ -565,6 +636,7 @@
     if (showReviews && !showSymposia) params.set("type", "review");
     else if (showSymposia && !showReviews) params.set("type", "symposium");
     else if (!showReviews && !showSymposia) params.set("type", "-");
+    if (els.groupBooks.checked) params.set("group", "book");
     return params;
   }
 
@@ -606,6 +678,8 @@
     const params = new URLSearchParams(window.location.hash.slice(1));
     const advanced = ["title", "author", "reviewer", "type", "access"].some(k => params.has(k));
     els.advancedPanel.classList.toggle("open", advanced);
+    els.advancedToggle.setAttribute("aria-expanded", String(advanced));
+    els.groupBooks.checked = params.get("group") === "book";
     els.advancedToggle.textContent = advanced ? "Hide Advanced Search" : "Advanced Search";
 
     if (params.has("q")) els.globalSearch.value = params.get("q");
@@ -688,12 +762,14 @@
     if (els.accessFilter.value) active.push("access");
     if (!els.typeReview.checked || !els.typeSymposium.checked) active.push("type");
 
+    const secondary = active.filter(name => name !== "search").length;
+    els.filtersToggle.textContent = "Filters (" + secondary + ")";
     if (active.length > 0) {
       els.filterIndicator.textContent = active.length + " filter" + (active.length > 1 ? "s" : "") + " active";
       els.shareBtn.style.display = "";
     } else {
       els.filterIndicator.textContent = "";
-      els.shareBtn.style.display = sortChosen || state.page > 1 || state.perPage !== 25 ? "" : "none";
+      els.shareBtn.style.display = els.groupBooks.checked || sortChosen || state.page > 1 || state.perPage !== 25 ? "" : "none";
     }
   }
 
@@ -703,7 +779,12 @@
     const reviews = data.reviews;
     const totalPages = data.total_pages;
 
-    if (total < totalReviews) {
+    const grouped = data.review_total !== undefined;
+    if (grouped) {
+      els.resultCount.textContent = total.toLocaleString() + (total === 1 ? " book" : " books") +
+        " · " + data.review_total.toLocaleString() + (data.review_total === 1 ? " matching review" : " matching reviews") +
+        (totalPages > 1 ? " · Page " + data.page + " of " + totalPages.toLocaleString() : "");
+    } else if (total < totalReviews) {
       els.resultCount.textContent = "Page " + data.page + " of " + totalPages.toLocaleString() +
         " \u2014 " + total.toLocaleString() + " results";
     } else {
@@ -730,8 +811,8 @@
       }
     }
 
-    let html = "";
-    reviews.forEach((r) => {
+    function reviewRow(r) {
+      let html = "";
       const expanded = state.expandedId === r.id;
       html += '<tr class="review-row' + (expanded ? " expanded" : "") + '" data-id="' + r.id + '">';
       html += "<td>";
@@ -742,16 +823,20 @@
       } else {
         html += esc(r.title);
       }
-      if (r.book_slug) {
+      if (r.book_slug && !grouped) {
         html += ' <a class="book-count" href="/book/' + encodeURIComponent(r.book_slug) +
           '" title="All reviews of this book">' + r.book_reviews + " reviews</a>";
       }
-      html += ' <button class="info-btn">' + (expanded ? "Less" : "Info") + "</button>";
+      html += ' <button type="button" class="info-btn" aria-expanded="' + expanded +
+        '" aria-label="' + (expanded ? "Less" : "Info") + ' for ' + esc(r.title) + '">' +
+        (expanded ? "Less" : "Info") + "</button>";
       html += "</td>";
       html += "<td>" + nameLink("author", r.author) + "</td>";
-      html += "<td>" + nameLink("reviewer", r.reviewer) + "</td>";
+      html += '<td class="reviewer"><span class="mobile-only">Reviewed by </span>' +
+        (nameLink("reviewer", r.reviewer) || "—") + "</td>";
       html += "<td>" + nameLink("journal", r.journal) + "</td>";
-      html += '<td class="date">' + esc(r.date_label) + "</td>";
+      html += '<td class="date"><span>' + esc(r.date_label) + '</span><span class="mobile-only access-note">' +
+        esc(r.access || "Access unknown") + "</span></td>";
       html += "</tr>";
       if (expanded) {
         html += '<tr class="detail-row"><td colspan="5"><div class="detail-content">';
@@ -792,8 +877,46 @@
         }
         html += "</div></td></tr>";
       }
+      return html;
+    }
+
+    if (grouped) {
+      // Page boundaries come from the server. Preserve the first hit's rank
+      // and keep unkeyed entries separate even if their titles coincide.
+      const groups = new Map();
+      for (const row of reviews) {
+        const key = row.work_slug || row.id;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+      }
+      let html = "";
+      for (const rows of groups.values()) {
+        const first = rows[0];
+        const open = openBooks.has(first.id);
+        const title = first.work_slug ?
+          '<a class="title-link" href="/book/' + encodeURIComponent(first.work_slug) + '">' +
+          esc(first.title) + '</a>' : esc(first.title);
+        const count = rows.length.toLocaleString() + (rows.length === 1 ? " review" : " reviews");
+        html += '<tr class="book-group"><td colspan="5"><div class="book-line"><div>' + title +
+          (first.author ? '<span class="group-author">' + esc(first.author) + '</span>' : "") +
+          '</div><button type="button" class="group-toggle" data-group="' + first.id +
+          '" aria-expanded="' + open + '" aria-label="' + (open ? "Hide " : "Show ") + count +
+          ' for ' + esc(first.title) + '">' + count + '</button></div></td></tr>';
+        if (open) html += rows.map(reviewRow).join("");
+      }
+      els.tbody.innerHTML = html;
+    } else {
+      els.tbody.innerHTML = reviews.map(reviewRow).join("");
+    }
+    els.tbody.querySelectorAll(".group-toggle").forEach(button => {
+      button.addEventListener("click", () => {
+        const id = Number(button.dataset.group);
+        if (openBooks.has(id)) openBooks.delete(id);
+        else openBooks.add(id);
+        renderResults(data);
+        els.tbody.querySelector('[data-group="' + id + '"]').focus({ preventScroll: true });
+      });
     });
-    els.tbody.innerHTML = html;
 
     els.tbody.querySelectorAll(".review-row").forEach((tr) => {
       tr.addEventListener("click", (e) => {
@@ -803,6 +926,7 @@
         const opening = state.expandedId !== id;
         state.expandedId = opening ? id : null;
         renderResults(data);
+        els.tbody.querySelector('[data-id="' + id + '"] .info-btn').focus({ preventScroll: true });
         if (opening && typeof goatcounter !== "undefined" && goatcounter.count) {
           const label = tr.querySelector("td").textContent.replace(/\s*Info\s*$/, "").trim() || "unknown";
           goatcounter.count({ path: "info-" + label, event: true });
@@ -854,11 +978,12 @@
           '<p class="follow-blurb">Get an email when we index new reviews. ' +
           (author ? "(Authors: this is the easiest way to hear about reviews of your own books.)" : "") + "</p>" +
           opts +
-          '<div class="follow-row"><input type="email" placeholder="you@example.edu" required> ' +
+          '<label for="follow-email">Email address</label>' +
+          '<div class="follow-row"><input id="follow-email" type="email" autocomplete="email" placeholder="you@example.edu" required> ' +
           '<button type="button">Alert me</button></div>' +
           '<div class="hp-field" aria-hidden="true"><label>Website' +
           '<input type="text" class="hp" tabindex="-1" autocomplete="off"></label></div>' +
-          '<p class="follow-msg" style="display:none;"></p>';
+          '<p class="follow-msg" role="status" style="display:none;"></p>';
         div.addEventListener("click", (ev) => ev.stopPropagation());
         holder.appendChild(div);
         const btn = div.querySelector("button");
@@ -908,12 +1033,14 @@
           els.authorFilter.value = value;
           if (!els.advancedPanel.classList.contains("open")) {
             els.advancedPanel.classList.add("open");
+            els.advancedToggle.setAttribute("aria-expanded", "true");
             els.advancedToggle.textContent = "Hide Advanced Search";
           }
         } else if (type === "reviewer") {
           els.reviewerFilter.value = value;
           if (!els.advancedPanel.classList.contains("open")) {
             els.advancedPanel.classList.add("open");
+            els.advancedToggle.setAttribute("aria-expanded", "true");
             els.advancedToggle.textContent = "Hide Advanced Search";
           }
         }
@@ -965,7 +1092,7 @@
         if (np >= 1 && np <= totalPages) {
           state.page = np;
           syncToUrl();
-          fetchAndRender();
+          fetchAndRender(true);
         }
       });
     });
@@ -976,6 +1103,7 @@
     clearTimeout(timer);
     clearTimeout(checkboxTimer);
     editing = false;
+    els.groupBooks.checked = false;
     state.perPage = 25;
     els.perPageSelect.value = "25";
     if (els.journalFilter) {

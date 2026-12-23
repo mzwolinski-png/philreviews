@@ -15,7 +15,7 @@ const changes = [];
 const location = {pathname: "/", hash: "#journals=Ethics%2C+Place+and+Environment&page=2&per_page=100&type=review&year=1980-2000"};
 function element() {
   return {
-    style: {}, value: "", classList: {toggle() {}, remove() {}, add() {}},
+    style: {}, value: "", setAttribute() {}, classList: {toggle() {}, remove() {}, add() {}},
     querySelectorAll: () => [], querySelector: () => ({}),
     addEventListener(name, fn) { this[name] = fn; },
     set textContent(value) { this.innerHTML = String(value); },
@@ -29,6 +29,7 @@ function record(method, url) {
 const context = {
   URLSearchParams, AbortController, clearTimeout, setTimeout, console,
   document: {
+    body: element(),
     addEventListener(name, fn) { listeners[name] = fn; },
     getElementById(id) { return fields[id] ||= element(); },
     querySelectorAll: () => [], createElement: element
@@ -75,6 +76,14 @@ async function run() {
   restore(empty);
   assert.equal(fields["journal-select-btn"].textContent, "No journals selected");
   assert.equal(last().get("type"), "-");
+  fields["group-books"].checked = true;
+  fields["group-books"].change();
+  assert.equal(last().get("group"), "book");
+  assert.match(location.hash, /group=book/);
+  restore("");
+  assert.equal(fields["group-books"].checked, false);
+  restore("#group=book");
+  assert.equal(fields["group-books"].checked, true);
   restore("#omit=" + journals[0].id + "&sort=added-desc");
   assert.deepEqual(last().getAll("omit"), [journals[0].id]);
   assert.equal(last().get("sort"), "added");

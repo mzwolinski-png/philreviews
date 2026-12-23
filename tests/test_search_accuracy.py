@@ -108,6 +108,73 @@ class SearchAccuracy(unittest.TestCase):
         data = self.api(sort="added", page=2, per_page=100)
         self.assertEqual([r["id"] for r in data["reviews"]], [2, 1])
 
+    def test_book_pages_keep_interleaved_hits_together(self):
+        self.add("Justice", last="Jones", access_type="Open")
+        self.add("Justice", last="Smith", access_type="Open")
+        self.add("Justice", last="Jones", access_type="Restricted")
+        build_books.rebuild()
+        self.assertEqual(self.api()["total"], 3)
+        first = self.api(group="book", per_page=1)
+        self.assertEqual((first["total"], first["review_total"], first["total_pages"]), (2, 3, 2))
+        self.assertEqual([r["id"] for r in first["reviews"]], [3, 1])
+        last = self.api(group="book", per_page=1, page=99)
+        self.assertEqual(last["page"], 2)
+        self.assertEqual([r["id"] for r in last["reviews"]], [2])
+        self.assertEqual(self.api(group="book")["total"], 2)
+        self.assertNotIn("review_total", self.api())
+        self.assertEqual(self.api()["total"], 3)
+
+    def test_grouped_search_expands_only_matching_reviews(self):
+        self.add("Justice", access_type="Open")
+        self.add("Justice", access_type="Restricted")
+        self.add("Freedom", access_type="Open")
+        build_books.rebuild()
+        data = self.api(q="Justice", sort="relevance", group="book", access="open")
+        self.assertEqual((data["total"], data["review_total"]), (1, 1))
+        self.assertEqual([r["id"] for r in data["reviews"]], [1])
+        self.assertEqual(data["reviews"][0]["book_reviews"], 2)
+        self.assertEqual(self.api(group="book", j="-")["review_total"], 0)
+
+    def test_reviews_without_a_book_have_separate_groups(self):
+        self.add()
+        self.add()
+        build_books.rebuild()
+        with closing(db._connect()) as conn, conn:
+            conn.execute("UPDATE reviews SET book_key = NULL")
+            conn.execute("DELETE FROM books")
+        for query in ({}, {"q": "Justice"}):
+            data = self.api(group="book", per_page=1, page=2, **query)
+            self.assertEqual(data["total"], 2)
+            self.assertEqual([r["id"] for r in data["reviews"]], [1])
+
+    def test_canonical_archive_urls_use_the_returned_page(self):
+        for i in range(51):
+            self.add(f"Justice {i}", subfield_primary="political")
+        build_books.rebuild()
+        for path in ("/journal/Mind", "/subfield/political"):
+            base = app.BASE_URL + path
+            first = self.client.get(path + "?page=1").get_data(as_text=True)
+            self.assertIn(f'rel="canonical" href="{base}"', first)
+            self.assertIn(f'rel="next" href="{base}?page=2"', first)
+            for number in (2, 999):
+                second = self.client.get(f"{path}?page={number}").get_data(as_text=True)
+                self.assertIn(f'rel="canonical" href="{base}?page=2"', second)
+                self.assertIn(f'rel="prev" href="{base}"', second)
+                self.assertNotIn('rel="next"', second)
+
+    def test_search_without_scripts_and_about(self):
+        self.add("Justice", access_type="Open")
+        build_books.rebuild()
+        home = self.client.get("/").get_data(as_text=True)
+        for text in ('action="/search" method="get"', 'name="q"', 'href="#results"',
+                     'id="results" tabindex="-1"', 'href="/about"', 'href="/journals"',
+                     'href="/subfields"', 'for="digest-email"', 'aria-live="polite"'):
+            self.assertIn(text, home)
+        self.assertIn("Justice", self.client.get("/search?q=Jones").get_data(as_text=True))
+        about = self.client.get("/about").get_data(as_text=True)
+        for text in ("Access unknown", "Recently added", "mailto:", "Group by book"):
+            self.assertIn(text, about)
+
     def test_namesakes_and_editorial_queue(self):
         self.add("Ethics", "Bernard", "Williams")
         self.add("Truth", "Bernard.", "Williams")

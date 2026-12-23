@@ -31,20 +31,12 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='reading3') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </head>
 <body>
 
-<header class="site-header">
-    <button type="button" class="theme-toggle" id="theme-toggle"
-            aria-label="Switch between light and dark theme">
-        <span aria-hidden="true" class="theme-toggle-icon"></span>
-    </button>
-
-    <a href="/" class="site-logo"><img src="{{ url_for('static', filename='logo.svg') }}" alt="PhilReviews" height="44"></a>
-    <p class="tagline">A comprehensive index of philosophy book reviews</p>
-</header>
+{% include 'masthead.html' %}
 
 <div class="container">
     <nav class="breadcrumb"><a href="/">Home</a> &rsaquo; Search</nav>
@@ -60,18 +52,18 @@
 
     {% if reviews %}
     <div class="table-wrap">
-        <table class="seo-table">
+        <table class="seo-table review-table">
             <thead>
-                <tr><th>Book</th><th>Author</th><th>Reviewer</th><th>Journal</th><th>Date</th></tr>
+                <tr><th scope="col">Book</th><th scope="col">Author</th><th scope="col">Reviewer</th><th scope="col">Journal</th><th scope="col">Date</th></tr>
             </thead>
             <tbody>
                 {% for r in reviews %}
                 <tr>
                     <td>{% if r.work_slug %}<a href="/book/{{ r.work_slug }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.citation %}<br><small class="muted">{{ r.citation }}</small>{% endif %}</td>
                     <td>{{ r.author }}</td>
-                    <td>{{ r.reviewer }}</td>
+                    <td class="reviewer"><span class="mobile-only">Reviewed by </span>{{ r.reviewer or "—" }}</td>
                     <td><a href="/journal/{{ r.journal | url_encode }}">{{ r.journal }}</a></td>
-                    <td class="date">{{ r.date_label }}</td>
+                    <td class="date"><span>{{ r.date_label }}</span><span class="mobile-only access-note">{{ r.access or "Access unknown" }}</span></td>
                 </tr>
                 {% endfor %}
             </tbody>

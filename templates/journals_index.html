@@ -14,38 +14,30 @@
     </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>All Journals — PhilReviews</title>
-    <meta name="description" content="Browse {{ "{:,}".format(journals | length) }} philosophy journals indexed on PhilReviews, the most comprehensive database of philosophy book reviews.">
+    <title>Journals and other sources — PhilReviews</title>
+    <meta name="description" content="Browse {{ "{:,}".format(journals | length) }} journals and other sources indexed on PhilReviews, the most comprehensive database of philosophy book reviews.">
     <link rel="canonical" href="{{ BASE_URL }}/journals">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="All Journals — PhilReviews">
-    <meta property="og:description" content="Browse {{ "{:,}".format(journals | length) }} philosophy journals indexed on PhilReviews.">
+    <meta property="og:title" content="Journals and other sources — PhilReviews">
+    <meta property="og:description" content="Browse {{ "{:,}".format(journals | length) }} journals and other sources indexed on PhilReviews.">
     <meta property="og:url" content="{{ BASE_URL }}/journals">
     <meta property="og:image" content="https://philreviews.org/static/og-image.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='reading3') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </head>
 <body>
 
-<header class="site-header">
-    <button type="button" class="theme-toggle" id="theme-toggle"
-            aria-label="Switch between light and dark theme">
-        <span aria-hidden="true" class="theme-toggle-icon"></span>
-    </button>
-
-    <a href="/" class="site-logo"><img src="{{ url_for('static', filename='logo.svg') }}" alt="PhilReviews" height="44"></a>
-    <p class="tagline">A comprehensive index of philosophy book reviews</p>
-</header>
+{% include 'masthead.html' %}
 
 <div class="container">
     <nav class="breadcrumb"><a href="/">Home</a> &rsaquo; Journals</nav>
 
-    <h1 class="page-title">All Journals</h1>
-    <p class="page-stats">{{ "{:,}".format(journals | length) }} journals indexed</p>
+    <h1 class="page-title">Journals and other sources</h1>
+    <p class="page-stats">{{ "{:,}".format(journals | length) }} journals and other sources indexed</p>
 
     {% set ns = namespace(current_letter='') %}
     <div class="journal-index">

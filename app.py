@@ -346,6 +346,12 @@ def questions_archive():
                            questions=[_with_week_label(x) for x in db.get_published_questions()])
 
 
+@app.route("/about")
+def about():
+    meta = db.get_metadata()
+    return render_template("about.html", total=meta["total"], sources=len(meta["journals"]))
+
+
 @app.route("/changelog")
 def changelog():
     return render_template("changelog.html")
@@ -839,6 +845,7 @@ def sitemap():
     # Index pages
     xml.append(f'<url><loc>{BASE_URL}/journals</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>')
     xml.append(f'<url><loc>{BASE_URL}/subfields</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>')
+    xml.append(f'<url><loc>{BASE_URL}/about</loc><changefreq>monthly</changefreq></url>')
     xml.append(f'<url><loc>{BASE_URL}/changelog</loc><changefreq>weekly</changefreq><priority>0.3</priority></url>')
     # Subfield pages
     for code in SUBFIELD_NAMES:
@@ -918,11 +925,13 @@ def api_reviews():
     page = max(1, args.get("page", 1, type=int))
     per_page = max(1, min(args.get("per_page", 25, type=int), 250))
 
+    grouped = args.get("group") == "book"
     if journals == [] or subfield_str == "-" or language_str == "-" or entry_type == "-":
-        return jsonify(reviews=[], total=0, page=1, per_page=per_page, total_pages=1)
+        return jsonify(reviews=[], total=0, page=1, per_page=per_page, total_pages=1,
+                       **({"review_total": 0} if grouped else {}))
 
     result = db.search_reviews(
-        exclude_journals=exclude, q=q, title=title, author=author, reviewer=reviewer,
+        group_by_book=grouped, exclude_journals=exclude, q=q, title=title, author=author, reviewer=reviewer,
         journals=journals, subfields=subfields,
         year_from=year_from, year_to=year_to,
         access=access, entry_type=entry_type, languages=languages,
@@ -946,6 +955,7 @@ def api_reviews():
         "page": result["page"],
         "per_page": result["per_page"],
         "total_pages": result["total_pages"],
+        **({"review_total": result["review_total"]} if grouped else {}),
     })
     resp.headers["Cache-Control"] = "no-cache"
     return resp

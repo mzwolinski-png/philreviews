@@ -19,18 +19,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='reading3') }}">
 </head>
 <body>
 
-<header class="site-header">
-    <button type="button" class="theme-toggle" id="theme-toggle"
-            aria-label="Switch between light and dark theme">
-        <span aria-hidden="true" class="theme-toggle-icon"></span>
-    </button>
-
-    <a href="/" class="site-logo"><img src="{{ url_for('static', filename='logo.svg') }}" alt="PhilReviews" height="44"></a>
-</header>
+{% include 'masthead.html' %}
 
 <div class="container" style="text-align: center; padding: 4rem 2rem;">
     {% if action == 'verified' %}

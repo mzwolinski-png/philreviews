@@ -15,14 +15,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PhilReviews</title>
-    <meta name="description" content="A comprehensive, searchable database of {{ "{:,}".format(total // 1000 * 1000) }}+ philosophy book reviews across {{ "{:,}".format(journal_count) }} academic journals.">
+    <meta name="description" content="A comprehensive, searchable database of {{ "{:,}".format(total // 1000 * 1000) }}+ philosophy book reviews across {{ "{:,}".format(journal_count) }} journals and other sources.">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <link rel="canonical" href="https://philreviews.org/">
     <meta name="google-site-verification" content="Q5lISUSkIFC8zIj8E7Ox3GD3ZIbLUpv81kTNkAiI1ME">
     <!-- Open Graph -->
     <meta property="og:type" content="website">
     <meta property="og:title" content="PhilReviews">
-    <meta property="og:description" content="A comprehensive, searchable database of {{ "{:,}".format(total // 1000 * 1000) }}+ philosophy book reviews across {{ "{:,}".format(journal_count) }} academic journals.">
+    <meta property="og:description" content="A comprehensive, searchable database of {{ "{:,}".format(total // 1000 * 1000) }}+ philosophy book reviews across {{ "{:,}".format(journal_count) }} journals and other sources.">
     <meta property="og:url" content="https://philreviews.org/">
     <meta property="og:image" content="https://philreviews.org/static/og-image.png">
     <meta property="og:image:width" content="1200">
@@ -30,12 +30,12 @@
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="PhilReviews">
-    <meta name="twitter:description" content="A comprehensive, searchable database of {{ "{:,}".format(total // 1000 * 1000) }}+ philosophy book reviews across {{ "{:,}".format(journal_count) }} academic journals.">
+    <meta name="twitter:description" content="A comprehensive, searchable database of {{ "{:,}".format(total // 1000 * 1000) }}+ philosophy book reviews across {{ "{:,}".format(journal_count) }} journals and other sources.">
     <meta name="twitter:image" content="https://philreviews.org/static/og-image.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='reading3') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
     <script type="application/ld+json">
     {
@@ -43,7 +43,7 @@
         "@type": "WebSite",
         "name": "PhilReviews",
         "url": "https://philreviews.org/",
-        "description": "A comprehensive, searchable database of philosophy book reviews across academic journals.",
+        "description": "A comprehensive, searchable database of philosophy book reviews across journals and other sources.",
         "potentialAction": {
             "@type": "SearchAction",
             "target": "https://philreviews.org/search?q={search_term_string}",
@@ -54,151 +54,133 @@
 </head>
 <body>
 
-<a href="#main-content" class="skip-link">Skip to results</a>
+<a href="#results" class="skip-link">Skip to results</a>
 
-<header class="site-header">
-    <button type="button" class="theme-toggle" id="theme-toggle"
-            aria-label="Switch between light and dark theme">
-        <span aria-hidden="true" class="theme-toggle-icon"></span>
-    </button>
-
-    <a href="/" class="site-logo"><img src="{{ url_for('static', filename='logo.svg') }}" alt="PhilReviews" height="44"></a>
-    <h1 class="sr-only">PhilReviews &mdash; a comprehensive index of philosophy book reviews</h1>
-    <p class="tagline">A comprehensive index of philosophy book reviews</p>
-    <p class="meta">{{ "{:,}".format(total | default(0)) }} reviews &middot; {{ min_year }}&ndash;{{ max_year }}</p>
-    <a href="#subscribe" class="subscribe-cta" id="subscribe-cta">&#9993;&nbsp; Get new reviews by email &mdash; free weekly digest</a>
-</header>
+{% include 'masthead.html' %}
 
 <div class="container" id="main-content" role="main">
 
-    {% if question %}
-    <aside class="qotw-card" aria-labelledby="qotw-q">
-        <p class="qotw-eyebrow">Question of the Week</p>
-        <p class="qotw-card-q" id="qotw-q">{{ question.question }}</p>
-        <ol class="qotw-card-choices" type="A">
-        {% for c in question.choices %}
-            <li><a href="/question/{{ question.id }}?pick={{ loop.index0 }}" rel="nofollow"><span class="qotw-letter">{{ "ABCD"[loop.index0] }}</span>{{ c }}</a></li>
-        {% endfor %}
-        </ol>
-    </aside>
-    {% endif %}
-
     <!-- Search panel -->
     <div class="search-panel" role="search">
-        <div class="global-search">
-            <label for="global-search" class="sr-only">Search all reviews</label>
-            <input type="text" id="global-search" placeholder="Search all reviews&hellip;" autocomplete="off">
+        <div class="search-heading">
+            <label for="global-search">Search philosophy book reviews</label>
+            <span class="meta">{{ "{:,}".format(total) }} entries &middot; {{ min_year }}&ndash;{{ max_year }}</span>
         </div>
-        <div class="filter-bar">
-            <div class="filter-bar-group subfield-filter-wrap">
-                <label>Subfield</label>
-                <button id="subfield-select-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="subfield-dropdown">All Subfields</button>
-                <div id="subfield-dropdown" class="journal-dropdown subfield-dropdown">
-                    <div class="journal-dropdown-actions">
-                        <button type="button" id="subfield-select-all">Select All</button>
-                        <button type="button" id="subfield-select-none">Clear</button>
-                    </div>
-                    <div class="journal-dropdown-list" id="subfield-list">
-                        <!-- Populated by JS from /api/metadata -->
-                    </div>
-                </div>
-            </div>
-            <div class="filter-bar-group journal-filter-wrap">
-                <label>Journals</label>
-                <button id="journal-select-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="journal-dropdown">All Journals</button>
-                <div id="journal-dropdown" class="journal-dropdown">
-                    <div class="journal-dropdown-actions">
-                        <button type="button" id="journal-select-all">Select All</button>
-                        <button type="button" id="journal-select-none">Clear</button>
-                    </div>
-                    <input type="text" id="journal-filter" class="journal-filter-input" placeholder="Filter journals&hellip;" autocomplete="off" aria-label="Filter journals">
-                    <div class="journal-dropdown-list" id="journal-list">
-                        <!-- Populated by JS from /api/metadata -->
+        <form class="global-search" id="search-form" action="/search" method="get">
+            <input type="search" name="q" id="global-search" placeholder="Title, author, reviewer…" autocomplete="off">
+            <button type="submit" class="quick-action-btn">Search</button>
+        </form>
+        <button type="button" id="filters-toggle" aria-controls="filter-panel" aria-expanded="false" class="interactive">Filters (0)</button>
+        <div id="filter-panel" class="interactive">
+            <div class="filter-bar">
+                <div class="filter-bar-group subfield-filter-wrap">
+                    <label for="subfield-select-btn">Subfield</label>
+                    <button id="subfield-select-btn" type="button" aria-expanded="false" aria-controls="subfield-dropdown">All Subfields</button>
+                    <div id="subfield-dropdown" class="journal-dropdown subfield-dropdown">
+                        <div class="journal-dropdown-actions">
+                            <button type="button" id="subfield-select-all">Select All</button>
+                            <button type="button" id="subfield-select-none">Clear</button>
+                        </div>
+                        <div class="journal-dropdown-list" id="subfield-list">
+                            <!-- Populated by JS from /api/metadata -->
+                        </div>
                     </div>
                 </div>
-            </div>
-            <div class="filter-bar-group language-filter-wrap">
-                <label>Language</label>
-                <button id="language-select-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="language-dropdown">All Languages</button>
-                <div id="language-dropdown" class="journal-dropdown language-dropdown">
-                    <div class="journal-dropdown-actions">
-                        <button type="button" id="language-select-all">Select All</button>
-                        <button type="button" id="language-select-none">Clear</button>
-                    </div>
-                    <div class="journal-dropdown-list" id="language-list">
-                        <!-- Populated by JS from /api/metadata -->
+                <div class="filter-bar-group journal-filter-wrap">
+                    <label for="journal-select-btn">Journals</label>
+                    <button id="journal-select-btn" type="button" aria-expanded="false" aria-controls="journal-dropdown">All Journals</button>
+                    <div id="journal-dropdown" class="journal-dropdown">
+                        <div class="journal-dropdown-actions">
+                            <button type="button" id="journal-select-all">Select All</button>
+                            <button type="button" id="journal-select-none">Clear</button>
+                        </div>
+                        <input type="text" id="journal-filter" class="journal-filter-input" placeholder="Filter journals&hellip;" autocomplete="off" aria-label="Filter journals">
+                        <div class="journal-dropdown-list" id="journal-list">
+                            <!-- Populated by JS from /api/metadata -->
+                        </div>
                     </div>
                 </div>
-            </div>
-            <div class="filter-bar-group year-filter-wrap">
-                <label>Year</label>
-                <div class="year-inputs">
-                    <input type="number" id="filter-year-from" placeholder="{{ min_year }}">
-                    <span class="year-dash">&ndash;</span>
-                    <input type="number" id="filter-year-to" placeholder="{{ max_year }}">
+                <div class="filter-bar-group language-filter-wrap">
+                    <label for="language-select-btn">Language</label>
+                    <button id="language-select-btn" type="button" aria-expanded="false" aria-controls="language-dropdown">All Languages</button>
+                    <div id="language-dropdown" class="journal-dropdown language-dropdown">
+                        <div class="journal-dropdown-actions">
+                            <button type="button" id="language-select-all">Select All</button>
+                            <button type="button" id="language-select-none">Clear</button>
+                        </div>
+                        <div class="journal-dropdown-list" id="language-list">
+                            <!-- Populated by JS from /api/metadata -->
+                        </div>
+                    </div>
+                </div>
+                <div class="filter-bar-group year-filter-wrap">
+                    <span class="year-label">Year</span>
+                    <div class="year-inputs">
+                        <label for="filter-year-from" class="sr-only">From year</label>
+                        <input type="number" id="filter-year-from" placeholder="{{ min_year }}">
+                        <span class="year-dash">&ndash;</span>
+                        <label for="filter-year-to" class="sr-only">Through year</label>
+                        <input type="number" id="filter-year-to" placeholder="{{ max_year }}">
+                    </div>
+                </div>
+                <div class="filter-bar-group filter-bar-actions">
+                    <button id="clear-filters">Clear All Filters</button>
+                    <span id="filter-indicator" class="filter-indicator"></span>
                 </div>
             </div>
-            <div class="filter-bar-group filter-bar-actions">
-                <button id="clear-filters">Clear All Filters</button>
-                <span id="filter-indicator" class="filter-indicator"></span>
-            </div>
-        </div>
 
-        <button id="advanced-toggle">Advanced Search</button>
+            <button id="advanced-toggle" aria-expanded="false" aria-controls="advanced-panel">Advanced Search</button>
 
-        <div id="advanced-panel" class="advanced-filters">
-            <div class="filter-grid">
-                <div class="filter-group">
-                    <label for="filter-title">Book Title</label>
-                    <input type="text" id="filter-title" placeholder="e.g. Justice">
-                </div>
-                <div class="filter-group">
-                    <label for="filter-author">Book Author</label>
-                    <input type="text" id="filter-author" placeholder="e.g. Rawls">
-                </div>
-                <div class="filter-group">
-                    <label for="filter-reviewer">Reviewer</label>
-                    <input type="text" id="filter-reviewer" placeholder="e.g. Smith">
-                </div>
-                <div class="filter-group">
-                    <label for="filter-access">Access</label>
-                    <select id="filter-access">
-                        <option value="">Any</option>
-                        <option value="open">Open</option>
-                        <option value="restricted">Restricted</option>
-                    </select>
-                </div>
-                <div class="filter-group">
-                    <label>Type</label>
-                    <div class="type-checkboxes">
-                        <label><input type="checkbox" id="filter-type-review" checked> Reviews</label>
-                        <label><input type="checkbox" id="filter-type-symposium" checked> Symposia</label>
+            <div id="advanced-panel" class="advanced-filters">
+                <div class="filter-grid">
+                    <div class="filter-group">
+                        <label for="filter-title">Book Title</label>
+                        <input type="text" id="filter-title" placeholder="e.g. Justice">
+                    </div>
+                    <div class="filter-group">
+                        <label for="filter-author">Book Author</label>
+                        <input type="text" id="filter-author" placeholder="e.g. Rawls">
+                    </div>
+                    <div class="filter-group">
+                        <label for="filter-reviewer">Reviewer</label>
+                        <input type="text" id="filter-reviewer" placeholder="e.g. Smith">
+                    </div>
+                    <div class="filter-group">
+                        <label for="filter-access">Access</label>
+                        <select id="filter-access">
+                            <option value="">Any</option>
+                            <option value="open">Open</option>
+                            <option value="restricted">Restricted</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label>Type</label>
+                        <div class="type-checkboxes">
+                            <label><input type="checkbox" id="filter-type-review" checked> Reviews</label>
+                            <label><input type="checkbox" id="filter-type-symposium" checked> Symposia</label>
+                        </div>
                     </div>
                 </div>
             </div>
-        </div>
-    </div>
-
-    <!-- Sources section (collapsible) -->
-    <div class="sources-section">
-        <h2 class="sources-toggle" id="sources-toggle">
-            Sources <span class="source-total" id="source-total"></span>
-            <span class="toggle-icon">&#9654;</span>
-        </h2>
-        <div class="sources-grid" id="sources-grid" style="display:none;">
-            <!-- Populated by JS from /api/metadata -->
         </div>
     </div>
 
-    <!-- Quick actions -->
-    <div class="quick-actions">
-        <button id="browse-recent" class="quick-action-btn">Browse Recent Reviews</button>
-        <button id="share-search" class="quick-action-btn share-btn" title="Copy link to this search" style="display:none">Share This Search</button>
+    <div class="browse-tools interactive">
+        <h2><button type="button" class="sources-toggle" id="sources-toggle" aria-expanded="false" aria-controls="source-panel">Sources <span class="source-total" id="source-total"></span> <span aria-hidden="true" class="toggle-icon">&#9654;</span></button></h2>
+        <button id="browse-recent" type="button">Recent reviews</button>
+        <button id="share-search" type="button" class="share-btn" style="display:none">Share this search</button>
     </div>
+    <section id="source-panel" aria-label="Journals and other sources" hidden>
+        <label for="source-query">Find a source</label>
+        <input type="search" id="source-query" autocomplete="off">
+        <a href="#results">Skip to results</a>
+        <div class="sources-grid" id="sources-grid"></div>
+        <p id="source-empty" role="status" hidden>No matching sources.</p>
+    </section>
 
-    <!-- Results bar -->
-    <div class="results-bar">
-        <span id="result-count"></span>
+    <div class="results-bar interactive">
+        <span id="result-count" role="status" aria-live="polite" aria-atomic="true"></span>
+        <label class="group-choice"><input type="checkbox" id="group-books"> Group by book</label>
         <div class="per-page-wrap">
             <label for="sort-by">Sort by</label>
             <select id="sort-by">
@@ -229,15 +211,15 @@
     <div id="results-message" class="results-message" role="status" hidden></div>
 
     <!-- Table -->
-    <div class="table-wrap">
-        <table>
+    <div class="table-wrap" id="results" tabindex="-1" role="region" aria-label="Search results">
+        <table class="review-table">
             <thead>
                 <tr>
-                    <th data-sort="title" scope="col" tabindex="0" role="button" aria-sort="none">Book Title</th>
-                    <th data-sort="author" scope="col" tabindex="0" role="button" aria-sort="none">Author</th>
-                    <th data-sort="reviewer" scope="col" tabindex="0" role="button" aria-sort="none">Reviewer</th>
-                    <th data-sort="journal" scope="col" tabindex="0" role="button" aria-sort="none">Journal</th>
-                    <th data-sort="date" scope="col" tabindex="0" role="button" aria-sort="none">Date</th>
+                    <th data-sort="title" scope="col" aria-sort="none"><button type="button" disabled>Book Title</button></th>
+                    <th data-sort="author" scope="col" aria-sort="none"><button type="button" disabled>Author</button></th>
+                    <th data-sort="reviewer" scope="col" aria-sort="none"><button type="button" disabled>Reviewer</button></th>
+                    <th data-sort="journal" scope="col" aria-sort="none"><button type="button" disabled>Journal</button></th>
+                    <th data-sort="date" scope="col" aria-sort="none"><button type="button" disabled>Date</button></th>
                 </tr>
             </thead>
             <tbody id="review-tbody">
@@ -245,9 +227,9 @@
                 <tr class="review-row" data-id="{{ r.id }}">
                     <td>{% if r.link %}<a class="title-link" href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a>{% elif r.work_slug %}<a class="title-link" href="/book/{{ r.work_slug }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.book_slug %} <a class="book-count" href="/book/{{ r.book_slug }}" title="All reviews of this book">{{ r.book_reviews }} reviews</a>{% endif %}{% if r.citation %}<br><small class="muted">{{ r.citation }}</small>{% endif %}</td>
                     <td>{{ r.author }}</td>
-                    <td>{{ r.reviewer }}</td>
+                    <td class="reviewer"><span class="mobile-only">Reviewed by </span>{{ r.reviewer or "—" }}</td>
                     <td>{{ r.journal }}</td>
-                    <td>{{ r.date_label }}</td>
+                    <td class="date"><span>{{ r.date_label }}</span><span class="mobile-only access-note">{{ r.access or "Access unknown" }}</span></td>
                 </tr>
             {% endfor %}
             </tbody>
@@ -257,6 +239,18 @@
     <!-- Pagination -->
     <div id="pagination"></div>
 
+    {% if question %}
+    <aside class="qotw-card" aria-labelledby="qotw-q">
+        <p class="qotw-eyebrow">Question of the Week</p>
+        <p class="qotw-card-q" id="qotw-q">{{ question.question }}</p>
+        <ol class="qotw-card-choices" type="A">
+        {% for c in question.choices %}
+            <li><a href="/question/{{ question.id }}?pick={{ loop.index0 }}" rel="nofollow"><span class="qotw-letter">{{ "ABCD"[loop.index0] }}</span>{{ c }}</a></li>
+        {% endfor %}
+        </ol>
+    </aside>
+    {% endif %}
+
 </div>
 
 <!-- Subscribe -->
@@ -264,8 +258,9 @@
     <h3>Weekly Digest</h3>
     <p>Get newly indexed philosophy book reviews delivered to your inbox every week.</p>
     <form id="subscribe-form" action="/subscribe" method="POST">
+        <label for="digest-email">Email address</label>
         <div class="subscribe-row">
-            <input type="email" name="email" placeholder="your@email.com" required>
+            <input id="digest-email" type="email" name="email" autocomplete="email" placeholder="your@email.com" required>
             <button type="submit">Subscribe</button>
         </div>
         <!-- bot traps: humans never see or fill these -->
@@ -283,8 +278,8 @@
             </div>
         </details>
     </form>
-    <p id="subscribe-msg" class="subscribe-msg" style="display:none;"></p>
-    <p style="margin-top: 0.9rem; font-size: 0.88rem; color: #4a5a68;">
+    <p id="subscribe-msg" role="status" class="subscribe-msg" style="display:none;"></p>
+    <p class="author-note">
         <strong>Written a book?</strong> Search for it above and click
         &ldquo;&#128276; Alert me about new reviews&rdquo; to get an email whenever
         we index a new review of it &mdash; no digest subscription needed.
@@ -297,7 +292,9 @@
     var cta = document.getElementById('subscribe-cta');
     var section = document.getElementById('subscribe');
     if (cta && section) {
-        cta.addEventListener('click', function() {
+        cta.addEventListener('click', function(event) {
+            event.preventDefault();
+            section.scrollIntoView();
             // Track CTA engagement (top of the subscribe funnel)
             if (typeof goatcounter !== "undefined" && goatcounter.count) {
                 goatcounter.count({ path: 'subscribe-cta-click', title: 'Subscribe CTA clicked', event: true });
@@ -367,7 +364,7 @@ document.querySelector('.subfield-checkboxes').addEventListener('change', functi
     PhilReviews &mdash; built by <a href="https://mzwolinski.com" target="_blank" rel="noopener">Matt Zwolinski</a> &middot; <a href="mailto:mzwolinski@sandiego.edu">Contact</a> &middot; <a href="/changelog">Update Log</a>
     <br><small>&copy; 2026 Matt Zwolinski. PhilReviews is a bibliographic index. All review content is hosted by the original publishers.</small></footer>
 
-<script src="{{ url_for('static', filename='app.js', v='search2') }}"></script>
+<script src="{{ url_for('static', filename='app.js', v='reading3') }}"></script>
 
 <script>
 // Cycles light -> dark -> system. "System" removes the attribute so the

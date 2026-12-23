@@ -791,18 +791,52 @@ def _relevance_order(q):
     return order, params
 
 
+def _book_page(conn, where, params, order, order_params, per_page, offset):
+    """Page by the first matching review of each work in the requested order.
+
+    Stop the ordered scan as soon as we have this page's keys, then retrieve
+    only matching members. Keep entries with no book key as individual rows.
+    """
+    seen, keys, singles = set(), [], []
+    for row in conn.execute(f"SELECT id, book_key FROM reviews{where} {order}",
+                            params + order_params):
+        key = row["book_key"]
+        identity = key or row["id"]
+        if identity in seen:
+            continue
+        seen.add(identity)
+        if len(seen) <= offset:
+            continue
+        if key:
+            keys.append(key)
+        else:
+            singles.append(row["id"])
+        if len(keys) + len(singles) == per_page:
+            break
+    parts = []
+    for column, values in (("book_key", keys), ("id", singles)):
+        if values:
+            parts.append(f"{column} IN ({','.join('?' for _ in values)})")
+    if not parts:
+        return []
+    restriction = " OR ".join(parts)
+    clause = where + (" AND " if where else " WHERE ") + f"({restriction})"
+    return conn.execute(f"SELECT * FROM reviews{clause} {order}",
+                        params + keys + singles + order_params).fetchall()
+
+
 def search_reviews(q=None, title=None, author=None, reviewer=None,
                    journals=None, subfields=None, year_from=None, year_to=None,
                    access=None, entry_type=None, languages=None,
                    sort="date", sort_dir="desc", page=1, per_page=25,
-                   exclude_journals=False):
+                   exclude_journals=False, group_by_book=False):
     """Server-side search with FTS5, filters, sorting, and pagination.
 
     Returns dict: {reviews, total, page, per_page, total_pages}
     """
     # Fast path: return cached result for default landing page query
     now = time.time()
-    if _is_default_query(q, title, author, reviewer, journals, subfields,
+    if not group_by_book and _is_default_query(q, title, author, reviewer, journals, subfields,
                          year_from, year_to, access, entry_type,
                          sort, sort_dir, page, per_page, languages):
         if _default_cache["data"] and now < _default_cache["expires"]:
@@ -883,7 +917,7 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
         order, order_params = _relevance_order(q)
 
     # Check general query cache
-    cache_key = (where, tuple(params), order, tuple(order_params), page, per_page)
+    cache_key = (where, tuple(params), order, tuple(order_params), page, per_page, group_by_book)
     now = time.time()
     cached = _query_cache.get(cache_key)
     if cached and now < cached["expires"]:
@@ -897,15 +931,29 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
     else:
         total = conn.execute(f"SELECT COUNT(*) FROM reviews{where}", params).fetchone()[0]
 
+    review_total = total
+    if group_by_book:
+        if not conditions:
+            total = conn.execute("""
+                SELECT (SELECT COUNT(*) FROM books) +
+                       (SELECT COUNT(*) FROM reviews WHERE book_key IS NULL OR book_key='')
+            """).fetchone()[0]
+        else:
+            total = conn.execute(
+                f"SELECT COUNT(DISTINCT coalesce(nullif(book_key,''),id)) FROM reviews{where}",
+                params).fetchone()[0]
     total_pages = max(1, (total + per_page - 1) // per_page)
     if page > total_pages:
         page = total_pages
     offset = (page - 1) * per_page
 
-    rows = conn.execute(
-        f"SELECT * FROM reviews{where} {order} LIMIT ? OFFSET ?",
-        params + order_params + [per_page, offset],
-    ).fetchall()
+    if group_by_book:
+        rows = _book_page(conn, where, params, order, order_params, per_page, offset)
+    else:
+        rows = conn.execute(
+            f"SELECT * FROM reviews{where} {order} LIMIT ? OFFSET ?",
+            params + order_params + [per_page, offset],
+        ).fetchall()
 
     reviews = [dict(r) for r in rows]
 
@@ -917,6 +965,9 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
         "total_pages": total_pages,
     }
 
+    if group_by_book:
+        result["review_total"] = review_total
+
     # Cache the result (evict oldest if too many)
     if len(_query_cache) >= _QUERY_CACHE_MAX:
         oldest_key = min(_query_cache, key=lambda k: _query_cache[k]["expires"])
@@ -924,7 +975,7 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
     _query_cache[cache_key] = {"data": result, "expires": now + _QUERY_CACHE_TTL}
 
     # Also cache in default cache if applicable
-    if _is_default_query(q, title, author, reviewer, journals, subfields,
+    if not group_by_book and _is_default_query(q, title, author, reviewer, journals, subfields,
                          year_from, year_to, access, entry_type,
                          sort, sort_dir, page, per_page, languages):
         _default_cache["data"] = result

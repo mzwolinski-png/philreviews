@@ -14,26 +14,28 @@
     </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ journal_name | strip_the }} — Philosophy Book Reviews | PhilReviews</title>
+    <title>{{ journal_name | strip_the }} — Philosophy Book Reviews{% if page > 1 %} · Page {{ page }}{% endif %} | PhilReviews</title>
     <meta name="description" content="{{ "{:,}".format(total) }} philosophy book reviews published in {{ journal_name }}, {{ min_year }}–{{ max_year }}. Searchable index on PhilReviews.">
-    <link rel="canonical" href="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}">
+    <link rel="canonical" href="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}{% if page > 1 %}?page={{ page }}{% endif %}">
+    {% if page > 1 %}<link rel="prev" href="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}{% if page > 2 %}?page={{ page - 1 }}{% endif %}">{% endif %}
+    {% if page < total_pages %}<link rel="next" href="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}?page={{ page + 1 }}">{% endif %}
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <meta property="og:type" content="website">
     <meta property="og:title" content="{{ journal_name | strip_the }} — Book Reviews">
     <meta property="og:description" content="{{ "{:,}".format(total) }} philosophy book reviews from {{ journal_name }}.">
-    <meta property="og:url" content="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}">
+    <meta property="og:url" content="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}{% if page > 1 %}?page={{ page }}{% endif %}">
     <meta property="og:image" content="https://philreviews.org/static/og-image.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='reading3') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
     <script type="application/ld+json">
     {
         "@context": "https://schema.org",
         "@type": "CollectionPage",
         "name": "Philosophy Book Reviews from {{ journal_name }}",
-        "url": "{{ BASE_URL }}/journal/{{ journal_name | url_encode }}",
+        "url": "{{ BASE_URL }}/journal/{{ journal_name | url_encode }}{% if page > 1 %}?page={{ page }}{% endif %}",
         "description": "{{ "{:,}".format(total) }} philosophy book reviews published in {{ journal_name }} ({{ min_year }}–{{ max_year }}).",
         "isPartOf": {
             "@type": "WebSite",
@@ -45,15 +47,7 @@
 </head>
 <body>
 
-<header class="site-header">
-    <button type="button" class="theme-toggle" id="theme-toggle"
-            aria-label="Switch between light and dark theme">
-        <span aria-hidden="true" class="theme-toggle-icon"></span>
-    </button>
-
-    <a href="/" class="site-logo"><img src="{{ url_for('static', filename='logo.svg') }}" alt="PhilReviews" height="44"></a>
-    <p class="tagline">A comprehensive index of philosophy book reviews</p>
-</header>
+{% include 'masthead.html' %}
 
 <div class="container">
     <nav class="breadcrumb"><a href="/">Home</a> &rsaquo; <a href="/journals">Journals</a> &rsaquo; {{ journal_name | strip_the }}</nav>
@@ -64,13 +58,13 @@
     <p class="page-cta"><a href="/#j={{ journal_id }}" class="quick-action-btn">Search reviews from {{ journal_name | strip_the }}</a></p>
 
     <div class="table-wrap">
-        <table class="seo-table">
+        <table class="seo-table review-table">
             <thead>
                 <tr>
-                    <th>Book Title</th>
-                    <th>Author</th>
-                    <th>Reviewer</th>
-                    <th>Date</th>
+                    <th scope="col">Book Title</th>
+                    <th scope="col">Author</th>
+                    <th scope="col">Reviewer</th>
+                    <th scope="col">Date</th>
                 </tr>
             </thead>
             <tbody>
@@ -78,8 +72,8 @@
                 <tr>
                     <td>{% if r.link %}<a href="{{ r.link }}">{{ r.title }}</a>{% elif r.work_slug %}<a class="title-link" href="/book/{{ r.work_slug }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.book_slug %} <a class="book-count" href="/book/{{ r.book_slug }}" title="All reviews of this book">{{ r.book_reviews }} reviews</a>{% endif %}{% if r.citation %}<br><small class="muted">{{ r.citation }}</small>{% endif %}</td>
                     <td>{{ r.author }}</td>
-                    <td>{{ r.reviewer }}</td>
-                    <td class="date">{{ r.date_label }}</td>
+                    <td class="reviewer"><span class="mobile-only">Reviewed by </span>{{ r.reviewer or "—" }}</td>
+                    <td class="date"><span>{{ r.date_label }}</span><span class="mobile-only access-note">{{ r.access or "Access unknown" }}</span></td>
                 </tr>
                 {% endfor %}
             </tbody>

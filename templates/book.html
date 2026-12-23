@@ -28,21 +28,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='reading3') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
     <script type="application/ld+json">{{ jsonld | safe }}</script>
 </head>
 <body>
 
-<header class="site-header">
-    <button type="button" class="theme-toggle" id="theme-toggle"
-            aria-label="Switch between light and dark theme">
-        <span aria-hidden="true" class="theme-toggle-icon"></span>
-    </button>
-
-    <a href="/" class="site-logo"><img src="{{ url_for('static', filename='logo.svg') }}" alt="PhilReviews" height="44"></a>
-    <p class="tagline">A comprehensive index of philosophy book reviews</p>
-</header>
+{% include 'masthead.html' %}
 
 <div class="container">
     <nav class="breadcrumb"><a href="/">Home</a> &rsaquo; Book</nav>
@@ -53,22 +45,22 @@
     </p>
 
     <div class="table-wrap">
-        <table class="seo-table">
+        <table class="seo-table review-table book-reviews">
             <thead>
                 <tr>
-                    <th>Reviewed by</th>
-                    <th>Journal</th>
-                    <th>Date</th>
-                    <th>Access</th>
+                    <th scope="col">Reviewed by</th>
+                    <th scope="col">Journal</th>
+                    <th scope="col">Date</th>
+                    <th scope="col">Access</th>
                 </tr>
             </thead>
             <tbody>
                 {% for r in reviews %}
                 <tr>
-                    <td>{% if r.link %}<a href="{{ r.link }}" rel="nofollow">{{ r.reviewer or "Review" }}</a>{% else %}{{ r.reviewer or "—" }}{% endif %}</td>
+                    <td><span class="mobile-only">Reviewed by </span>{% if r.link %}<a href="{{ r.link }}" rel="nofollow">{{ r.reviewer or "Review" }}</a>{% else %}{{ r.reviewer or "—" }}{% endif %}</td>
                     <td><a href="/journal/{{ r.journal | url_encode }}">{{ r.journal }}</a>{% if r.citation %}<span class="cite">, {{ r.citation }}</span>{% endif %}</td>
                     <td class="date">{{ r.date }}</td>
-                    <td>{{ r.access or "—" }}</td>
+                    <td>{{ r.access or "Access unknown" }}</td>
                 </tr>
                 {% endfor %}
             </tbody>

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <script>
+    // Applied before paint: without this a dark-mode reader sees a white flash.
+    (function () {
+      try {
+        var t = localStorage.getItem("pr-theme");
+        if (t === "dark" || t === "light") {
+          document.documentElement.setAttribute("data-theme", t);
+        }
+      } catch (e) {}
+    })();
+    </script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>About PhilReviews</title>
+    <meta name="description" content="What PhilReviews indexes, how to read dates and access labels, and how to report a correction.">
+    <link rel="canonical" href="{{ BASE_URL }}/about">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="About PhilReviews">
+    <meta property="og:description" content="Explore the coverage and conventions of the PhilReviews index.">
+    <meta property="og:url" content="{{ BASE_URL }}/about">
+    <meta property="og:image" content="https://philreviews.org/static/og-image.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='reading3') }}">
+    <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+
+{% include 'masthead.html' %}
+
+<main class="container about">
+    <nav class="breadcrumb"><a href="/">Home</a> &rsaquo; About</nav>
+    <h1 class="page-title">About PhilReviews</h1>
+    <p class="intro">PhilReviews helps you find reviews of philosophy books and see how different reviewers have read the same work.</p>
+    <h2>What’s included?</h2>
+    <p>The index contains {{ "{:,}".format(total) }} entries from {{ "{:,}".format(sources) }} <a href="/journals">journals and other sources</a>, including review essays and contributions to book symposia. Coverage varies by source and year. A missing result can mean a review hasn’t been indexed yet.</p>
+    <p>Search by book title, author, reviewer or source. Choose <strong>Group by book</strong> to see the reviews that match your search together. Books are grouped using title and author information, so variant spellings can separate reviews of the same work. Browse <a href="/subfields">subfields</a> for related reading. A review may belong to more than one subfield.</p>
+    <h2>Which date am I seeing?</h2>
+    <p>The date belongs to the review or its journal issue. When only a month or year is known, we show that much. A future issue date can appear when an article is available online ahead of print. Choose <strong>Recently added</strong> to sort by when a review joined the index, including reviews from older issues.</p>
+    <h2>Can I read the review?</h2>
+    <p>PhilReviews links to the original source. <strong>Open</strong> means the review was listed as freely available. <strong>Restricted</strong> means you may need a subscription, a purchase or access through a library. <strong>Access unknown</strong> means we have no access information. Availability can change.</p>
+    <p>When a direct link is unavailable, look for a citation or a link to the book page. The journal, volume and page numbers can help you find the review through your library.</p>
+    <h2>How do I report a correction?</h2>
+    <p>Email <a href="mailto:mzwolinski@sandiego.edu?subject=PhilReviews%20correction">Matt Zwolinski</a> with the book title, reviewer, journal and the correction. A link to the book page or the original publication helps identify the right entry.</p>
+</main>
+
+<footer class="site-footer">
+    PhilReviews &mdash; built by <a href="https://mzwolinski.com" target="_blank" rel="noopener">Matt Zwolinski</a> &middot; <a href="mailto:mzwolinski@sandiego.edu">Contact</a> &middot; <a href="/changelog">Update Log</a>
+    <br><small>&copy; 2026 Matt Zwolinski. PhilReviews is a bibliographic index. All review content is hosted by the original publishers.</small>
+</footer>
+
+<script>
+// Cycles light -> dark -> system. "System" removes the attribute so the
+// prefers-color-scheme media query takes over again.
+(function () {
+    var btn = document.getElementById("theme-toggle");
+    if (!btn) return;
+    var root = document.documentElement;
+    function current() {
+        return root.getAttribute("data-theme") || "system";
+    }
+    function label() {
+        var c = current();
+        btn.setAttribute("title", "Theme: " + c + " (click to change)");
+        btn.dataset.theme = c;
+    }
+    btn.addEventListener("click", function () {
+        var next = { system: "light", light: "dark", dark: "system" }[current()];
+        if (next === "system") {
+            root.removeAttribute("data-theme");
+            try { localStorage.removeItem("pr-theme"); } catch (e) {}
+        } else {
+            root.setAttribute("data-theme", next);
+            try { localStorage.setItem("pr-theme", next); } catch (e) {}
+        }
+        label();
+    });
+    label();
+})();
+</script>
+</body>
+</html>
