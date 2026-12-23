@@ -15,7 +15,10 @@ Usage:
 """
 
 import argparse
+from contextlib import closing
+import tempfile
 import json
+import fcntl
 import os
 import sqlite3
 import subprocess
@@ -29,18 +32,22 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import db
-from deploy import sync_to_fly
+from deploy import WEEKLY_STATE, sync_to_fly
 from notify import send_run_summary
-from scraper_base import setup_logging
+from scraper_base import setup_logging, notify_failure
 
 LOG_FILE = os.path.join(ROOT, "scripts", "weekly_update.log")
-STATE_FILE = os.path.join(ROOT, "scripts", "weekly_state.json")
+STATE_FILE = str(WEEKLY_STATE)
 
 log = setup_logging("update", LOG_FILE)
 
 
 def count_reviews():
-    return len(db.get_all_reviews())
+    with closing(db.open_catalog()) as conn:
+        n = conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0]
+        if not n:
+            raise RuntimeError("Refusing to update an empty review catalog")
+        return n
 
 
 # --- State management (for Crossref delta) ---
@@ -53,8 +60,17 @@ def load_state() -> dict:
 
 
 def save_state(state: dict):
-    with open(STATE_FILE, "w") as f:
-        json.dump(state, f, indent=2)
+    # A killed process must not leave a truncated checkpoint.
+    with tempfile.NamedTemporaryFile("w", dir=os.path.dirname(STATE_FILE),
+                                     delete=False) as tmp:
+        try:
+            json.dump(state, tmp, indent=2)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name, STATE_FILE)
+        finally:
+            if os.path.exists(tmp.name):
+                os.unlink(tmp.name)
 
 
 def get_from_date(state: dict) -> str:
@@ -68,7 +84,7 @@ def get_from_date(state: dict) -> str:
 
 # --- Scrapers ---
 
-def run_crossref_delta(from_date, dry_run=False):
+def run_crossref_delta(from_date, dry_run=False, *, checkpoints=None):
     """Crossref delta check across all journals since from_date."""
     log.info(f"Starting Crossref delta check (since {from_date})...")
     import requests
@@ -79,6 +95,9 @@ def run_crossref_delta(from_date, dry_run=False):
     total_new = 0
     added_reviews = []
     gated_out = []
+    windows = dict(checkpoints or {})
+    failed = []
+    next_start = (datetime.now(timezone.utc) - timedelta(days=2)).date().isoformat()
     import relevance_gate
 
     for journal_name in sorted(scraper.JOURNALS.keys()):
@@ -86,13 +105,14 @@ def run_crossref_delta(from_date, dry_run=False):
         detection_mode = journal_cfg.get("detection_mode", "all")
         is_all_reviews = journal_cfg.get("all_reviews", False)
 
-        log.info(f"Checking {journal_name} (since {from_date})...")
+        since = windows.setdefault(journal_name, from_date)
+        log.info(f"Checking {journal_name} (since {since})...")
         try:
             params = {
                 # crossref_name: Crossref matches container-title exactly, and
                 # some journals deposit under a name that differs from ours
                 "filter": f"container-title:{journal_cfg.get('crossref_name', journal_name)},"
-                          f"from-index-date:{from_date}",
+                          f"from-index-date:{since}",
                 "rows": 100, "cursor": "*",
                 "mailto": "mzwolinski@sandiego.edu",
             }
@@ -103,16 +123,21 @@ def run_crossref_delta(from_date, dry_run=False):
                 )
                 resp.raise_for_status()
                 data = resp.json()
-                batch = data.get("message", {}).get("items", [])
+                batch = data["message"]["items"]
+                if not isinstance(batch, list):
+                    raise ValueError("Invalid Crossref items")
                 if not batch:
                     break
                 items.extend(batch)
                 next_cursor = data.get("message", {}).get("next-cursor", "")
                 if not next_cursor:
+                    if len(batch) >= params["rows"]:
+                        raise ValueError("Missing Crossref cursor on a full page")
                     break
                 params["cursor"] = next_cursor
                 time.sleep(0.5)
         except Exception as e:
+            failed.append(journal_name)
             log.error(f"  Error fetching {journal_name}: {e}")
             time.sleep(1)
             continue
@@ -124,6 +149,7 @@ def run_crossref_delta(from_date, dry_run=False):
         reviews = apply_reviews_floor(reviews, journal_cfg.get("reviews_from"))
 
         if not reviews:
+            windows[journal_name] = next_start
             log.info(f"  {journal_name}: {len(items)} items, 0 reviews")
             time.sleep(1)
             continue
@@ -180,11 +206,12 @@ def run_crossref_delta(from_date, dry_run=False):
             })
 
         total_new += new_count
+        windows[journal_name] = next_start
         time.sleep(1)
 
     log.info(f"Crossref delta: {total_new} new reviews from {len(scraper.JOURNALS)} journals")
     return {"new": total_new, "journals": len(scraper.JOURNALS), "added_reviews": added_reviews,
-            "gated_out": gated_out}
+            "gated_out": gated_out, "windows": windows, "failed": failed}
 
 
 def run_ndpr(dry_run=False):
@@ -468,7 +495,7 @@ def _get_subscriber_count():
 
 # --- Main ---
 
-def main():
+def _run_update():
     parser = argparse.ArgumentParser(description="PhilReviews weekly update")
     parser.add_argument("--crossref", action="store_true", help="Crossref delta only")
     parser.add_argument("--ndpr", action="store_true", help="NDPR only")
@@ -495,6 +522,11 @@ def main():
     state = load_state()
     from_date = get_from_date(state)
     before = count_reviews()
+    retry_checks = bool(state.get("checks_pending_since"))
+    if not args.dry_run:
+        # Other publishers must not ship a partial ingest or skip a failed check.
+        state.setdefault("checks_pending_since", from_date)
+        save_state(state)
     log.info(f"Reviews before update: {before}")
     errors = []
 
@@ -551,7 +583,10 @@ def main():
         bmcr_stats = run_bmcr(dry_run=args.dry_run)
 
     if run_all or args.crossref:
-        crossref_stats = run_crossref_delta(from_date, dry_run=args.dry_run)
+        crossref_stats = run_crossref_delta(from_date, dry_run=args.dry_run,
+                                            checkpoints=state.get("crossref_from"))
+        if crossref_stats["failed"]:
+            errors.append("Crossref sources to retry: " + ", ".join(crossref_stats["failed"]))
         crossref_added = crossref_stats.get("added_reviews", []) if crossref_stats else []
 
     # Guardian philosophy reviews: gate the Guardian's new book reviews since the
@@ -723,8 +758,11 @@ def main():
     reconcile_report_path = None
     autofix = None
 
-    # --- Post-processing ---
-    if not args.dry_run and net_new > 0:
+    # A retry may insert zero rows, even when the previous run never
+    # finished its checks. Preserve the original lower bound in that case.
+    checks_ok = True
+    if not args.dry_run and (net_new > 0 or retry_checks):
+        check_from = state["checks_pending_since"]
         # Classify
         try:
             from classify_subfields import classify_new_reviews
@@ -736,11 +774,13 @@ def main():
         # Integrity check
         try:
             from integrity_check import run_integrity_check
-            ic = run_integrity_check(since=from_date)
+            ic = run_integrity_check(since=check_from)
             log.info(f"Integrity check: {ic['checked']} checked, {ic['fixed']} fixed, {ic['deleted']} deleted")
             for d in ic['details']:
                 log.info(f"  {d}")
         except Exception:
+            checks_ok = False
+            errors.append("Integrity check failed, publication blocked")
             log.exception("Integrity check failed")
 
         # Retry Crossref for entries missing reviewer names (Project MUSE lag)
@@ -793,19 +833,9 @@ def main():
                 for r in tier1_removed_items:
                     log.info(f"  removed + blocked: {r['source']}: {r['title'][:60]} ({r['author']})")
         except Exception:
+            checks_ok = False
+            errors.append("Tier 1 filter failed, publication blocked")
             log.exception("Tier 1 filter failed")
-
-        # Rebuild book groupings: /book/<slug> pages and the sitemap are built
-        # from them, so they must reflect this run's new reviews.
-        try:
-            sys.path.insert(0, os.path.join(ROOT, "scripts"))
-            import build_books
-            bstats = build_books.rebuild()
-            log.info(f"Book index: {bstats['books']} books "
-                     f"({bstats['multi_review']} with 2+ reviews), "
-                     f"{bstats['reviews_keyed']} reviews keyed")
-        except Exception:
-            log.exception("Book index rebuild failed")
 
         # Source health: a scraper that finds nothing reports success, so a
         # broken detection rule is invisible. Classify sources once, then alarm
@@ -865,24 +895,25 @@ def main():
         net_new = after - before
         log.info(f"Net new after post-processing: {net_new} (Tier 1 removed {tier1_removed})")
 
-    # Sync
-    sync_ok = True
+    # The publisher rebuilds the book index after all corrections. Never
+    # advance a source's checkpoint before the release has been verified.
+    sync_ok = False
     if not args.dry_run:
-        sync_ok = sync_to_fly()
-        if not sync_ok:
-            errors.append(
-                "Fly.io sync FAILED after retries — production was NOT updated this run. "
-                "The local DB has the new entries; the next run re-scrapes the same window "
-                "and retries the sync.")
-
-    # Save state — only stamp last_run on a SUCCESSFUL sync. If the sync failed,
-    # leaving last_run stale (a) lets the Monday watchdog flag the stale production
-    # and (b) makes the next run re-scrape the same window and retry the upload.
-    if not args.dry_run:
-        state["last_new_count"] = net_new
+        if checks_ok:
+            state.pop("checks_pending_since", None)
+            save_state(state)
+            sync_ok = sync_to_fly()
+            if not sync_ok:
+                errors.append("Catalog publication unconfirmed. Check release status before retrying.")
+        else:
+            notify_failure("catalog_checks", "Publication blocked by failed editorial checks")
         if sync_ok:
-            state["last_run"] = datetime.now().isoformat()
-        save_state(state)
+            state["last_new_count"] = net_new
+            if run_all:
+                state["last_run"] = start_time.isoformat()
+            if crossref_stats:
+                state["crossref_from"] = crossref_stats["windows"]
+            save_state(state)
 
     log.info("Update complete.")
     log.info("=" * 60)
@@ -1041,7 +1072,7 @@ def main():
         # for other scrapers, query by created_at)
         added_reviews = list(crossref_added)
         if net_new > len(added_reviews):
-            conn = sqlite3.connect(db.DB_PATH)
+            conn = db.open_catalog()
             conn.row_factory = sqlite3.Row
             extra_rows = conn.execute(
                 """SELECT book_title, book_author_first_name, book_author_last_name,
@@ -1118,12 +1149,25 @@ def main():
     # Per-book / per-author follow alerts: match this run's new entries
     # against verified follows and email the followers. Runs after the sync
     # so alert links point at live data. Quiet weeks send nothing.
-    if not args.dry_run and net_new > 0:
+    if sync_ok and net_new > 0:
         try:
             from send_follow_alerts import send_follow_alerts
             send_follow_alerts(since_utc=start_utc)
         except Exception:
             log.exception("Follow alerts failed")
+
+    if not args.dry_run and not sync_ok:
+        raise SystemExit(1)
+
+
+def main():
+    try:
+        with open(STATE_FILE + ".lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _run_update()
+    except Exception as exc:
+        notify_failure("weekly_update", str(exc))
+        raise
 
 
 if __name__ == "__main__":

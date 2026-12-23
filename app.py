@@ -884,14 +884,17 @@ def api_metadata():
 @app.route("/health")
 def health():
     try:
-        count = db._get_total_count()
+        count, release_id = db.catalog_status()
         try:
             subs = db.get_verified_subscriber_count()
         except Exception:
             subs = None
-        return jsonify({"status": "ok", "reviews": count, "subscribers": subs}), 200
-    except Exception as e:
-        return jsonify({"status": "error", "detail": str(e)}), 503
+        resp = jsonify(status="ok", reviews=count, release_id=release_id, subscribers=subs)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    except Exception:
+        app.logger.exception("Catalog readiness check failed")
+        return jsonify(status="error"), 503
 
 
 # Content-Security-Policy, assembled from what the pages actually load:

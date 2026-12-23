@@ -16,7 +16,6 @@ import json
 import math
 import os
 import re
-import sqlite3
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -107,7 +106,7 @@ def language_of(source, title, table, vocab=None):
 def assign(redo=()):
     """Fill empty languages; returns how many rows were set."""
     table = load_table()
-    conn = sqlite3.connect(db.DB_PATH, timeout=60)
+    conn = db.open_catalog(writable=True, timeout=60)
     try:
         if "language" not in {r[1] for r in conn.execute("PRAGMA table_info(reviews)")}:
             conn.execute("ALTER TABLE reviews ADD COLUMN language TEXT")

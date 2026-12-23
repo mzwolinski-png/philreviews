@@ -1,4 +1,5 @@
 reviews.db
+subscribers.db
 .env
 logs/
 __pycache__/
@@ -30,3 +31,5 @@ scripts/coauthor_expansion_report.txt
 csp_reports.db
 springer_backfill/
 backups/
+
+scripts/weekly_state.json.lock

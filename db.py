@@ -3,6 +3,8 @@ PhilReviews SQLite database interface.
 Single module for all database operations — replaces Airtable.
 """
 
+from contextlib import closing
+from pathlib import Path
 import re
 import sqlite3
 import threading
@@ -62,27 +64,48 @@ CREATE TABLE IF NOT EXISTS filter_exempt_links (
 """
 
 
-def _connect():
-    """Open a new SQLite connection with WAL mode."""
+def open_catalog(*, writable=False, timeout=5):
+    """Never create a replacement if a mount or a database goes missing."""
+    # A fresh WAL copy on macOS may need SQLite to create its shared-memory
+    # files on first read. Neither mode creates the catalog itself.
+    mode = "rw" if writable or os.access(DB_PATH, os.W_OK) else "ro"
+    uri = Path(DB_PATH).absolute().as_uri() + "?mode=" + mode
+    # SQLite's busy timeout bounds retries for lock contention. Propagate
+    # errors (including I/O failures) without moving files or removing WALs.
+    conn = sqlite3.connect(uri, uri=True, timeout=timeout)
+    if not writable:
+        conn.execute("PRAGMA query_only=ON")
+    return conn
+
+
+def _connect(*, create=False, timeout=5):
+    conn = sqlite3.connect(DB_PATH, timeout=timeout) if create else open_catalog(
+        writable=True, timeout=timeout)
     try:
-        conn = sqlite3.connect(DB_PATH)
+        if not create:
+            conn.execute("SELECT 1 FROM reviews LIMIT 1")
         conn.execute("PRAGMA journal_mode=WAL")
         return conn
-    except sqlite3.DatabaseError:
-        # Corrupt DB — move it aside and create a fresh one
-        import logging
-        log = logging.getLogger(__name__)
-        log.error(f"Database corrupt at {DB_PATH}, moving aside and creating fresh DB")
-        bad_path = DB_PATH + ".corrupt"
-        if os.path.exists(DB_PATH):
-            os.rename(DB_PATH, bad_path)
-        for ext in ("-wal", "-shm"):
-            p = DB_PATH + ext
-            if os.path.exists(p):
-                os.remove(p)
-        conn = sqlite3.connect(DB_PATH)
-        conn.execute("PRAGMA journal_mode=WAL")
-        return conn
+    except Exception:
+        conn.close()
+        raise
+
+
+def catalog_status():
+    """Read count and generation from the same file, even across a swap."""
+    with closing(open_catalog(timeout=2)) as conn:
+        conn.execute("BEGIN")
+        count = conn.execute("SELECT count(*) FROM reviews").fetchone()[0]
+        if not count or not conn.execute("SELECT 1 FROM books LIMIT 1").fetchone():
+            raise ValueError("catalog is empty")
+        conn.execute("SELECT rowid FROM reviews_fts WHERE reviews_fts MATCH 'ethics' LIMIT 1")
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                            "AND name='catalog_release'").fetchone():
+            return count, None  # existing catalog during the first web rollout
+        row = conn.execute("SELECT release_id, review_count FROM catalog_release").fetchone()
+        if not row or not row[0] or row[1] != count:
+            raise ValueError("catalog release mismatch")
+        return count, row[0]
 
 
 # One read-only connection per thread. A single shared connection used to
@@ -128,8 +151,7 @@ def _get_read_conn():
         # No journal_mode pragma: a reader follows the file's own mode. Setting
         # WAL here wrote to the freshly synced file and left -wal/-shm beside
         # it, which a later swap would pair with the next file.
-        conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-        conn.execute("PRAGMA query_only=ON")
+        conn = open_catalog()
         # Set once here: journal and subfield pages call dict(row) and used to
         # rely on some earlier query having set it, so a fresh connection's
         # first request 500'd if it was one of those pages.
@@ -340,29 +362,15 @@ def rebuild_fts():
 
 
 def init_db():
-    """Create the reviews table if it doesn't exist."""
-    with _connect() as conn:
+    """Explicit setup/migration only. Never run this when importing the web app."""
+    with closing(_connect(create=True)) as conn, conn:
         conn.executescript(_SCHEMA)
         _migrate(conn)
         _create_indexes(conn)
-        try:
-            init_fts(conn)
-            # Auto-rebuild FTS if reviews exist but FTS is empty or corrupted
-            review_count = conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0]
-            if review_count > 0:
-                try:
-                    fts_count = conn.execute("SELECT COUNT(*) FROM reviews_fts").fetchone()[0]
-                except sqlite3.DatabaseError:
-                    fts_count = 0
-                    conn.execute("DROP TABLE IF EXISTS reviews_fts")
-                    init_fts(conn)
-                if fts_count == 0:
-                    conn.execute("INSERT INTO reviews_fts(reviews_fts) VALUES('rebuild')")
-        except sqlite3.DatabaseError:
-            # FTS is unrecoverable (deeply corrupted DB) — skip FTS init,
-            # app will still boot and serve queries without full-text search
-            import logging
-            logging.getLogger(__name__).warning("FTS init failed (corrupted DB?), skipping")
+        existing = conn.execute("SELECT 1 FROM sqlite_master WHERE name='reviews_fts'").fetchone()
+        init_fts(conn)
+        if not existing:
+            conn.execute("INSERT INTO reviews_fts(reviews_fts) VALUES('rebuild')")
 
 
 def _title_key(title: str) -> str:
@@ -1312,22 +1320,6 @@ def update_subscriber_last_sent(subscriber_id: int, date_str: str):
             "UPDATE subscribers SET last_sent_date = ? WHERE id = ?",
             (date_str, subscriber_id),
         )
-
-
-# Auto-init on import
-init_db()
-
-# Warm up caches so first request is fast
-try:
-    get_metadata()
-    search_reviews()  # cache default landing page query
-except Exception:
-    pass
-finally:
-    # Requests run on other threads, so this connection would never be used or
-    # closed again -- and after a sync it held the replaced file open,
-    # keeping its disk space (gunicorn's master and worker both inherit it).
-    close_read_conn()
 
 
 # --- Question of the week ---

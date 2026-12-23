@@ -627,8 +627,12 @@ def main():
 
     log.info(f"New reviews found: {total_new}")
 
-    if total_new > 0 and not dry_run:
-        sync_to_fly()
+    if not dry_run and (total_new > 0 or state.get("pending_sync")):
+        state["pending_sync"] = True
+        save_state(state)
+        if not sync_to_fly():
+            raise SystemExit("Springer catalog publication not confirmed")
+        state.pop("pending_sync", None)
 
     if not dry_run:
         state["last_run"] = datetime.now().isoformat()

@@ -2,7 +2,14 @@
 """Shared deployment utilities for syncing the database to Fly.io."""
 
 import base64
+import fcntl
 import gzip
+from contextlib import closing, contextmanager
+from pathlib import Path
+import tempfile
+import uuid
+import requests
+import json
 import logging
 import os
 import shutil
@@ -17,16 +24,6 @@ log = logging.getLogger(__name__)
 
 FLY_APP = os.environ.get("FLY_APP", "philreviews")
 ROOT = os.path.dirname(os.path.abspath(__file__))
-
-
-def _local_review_count():
-    try:
-        conn = sqlite3.connect(db.DB_PATH)
-        n = conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0]
-        conn.close()
-        return n
-    except Exception:
-        return 0
 
 
 # Runs on the Fly machine (no procps there): HUP the gunicorn master, then wait
@@ -59,213 +56,240 @@ _RELOAD_SCRIPT = ("import base64; exec(base64.b64decode('%s'))"
                   % base64.b64encode(_RELOAD_PY.encode()).decode())
 
 
-def _site_serves(wait=45):
-    """True once the live site reports the uploaded database's review count."""
-    # requests, not urllib: it carries its own CA bundle. The python.org 3.15
-    # build has none for the standard library, so urllib failed on the
-    # certificate here, silently, and every sync run under that interpreter
-    # went on to restart the app (2026-11-29).
-    import requests
-    try:
-        db.invalidate_caches()
-        expected = db._get_total_count()
-    except Exception as e:
-        log.warning(f"Live check skipped, local count unavailable: {e}")
-        return False
+HEALTH = "https://philreviews.org/health"
+WEEKLY_STATE = Path(ROOT) / "scripts" / "weekly_state.json"
+
+
+def _require_checks_complete():
+    if WEEKLY_STATE.exists():
+        state = json.loads(WEEKLY_STATE.read_text())
+        if state.get("checks_pending_since"):
+            raise RuntimeError("Weekly catalog checks outstanding. Finish update.py before publishing.")
+
+
+
+def _live_identity():
+    response = requests.get(HEALTH, timeout=10)
+    response.raise_for_status()
+    data = response.json()
+    if data.get("status") != "ok" or "release_id" not in data:
+        raise ValueError("Deploy the release-aware web app before syncing data")
+    count, release = data["reviews"], data["release_id"]
+    if type(count) is not int or count <= 0:
+        raise ValueError("Invalid live count")
+    if release is not None and uuid.UUID(release).hex != release:
+        raise ValueError("Invalid live release ID")
+    return count, release or "legacy"
+
+
+def _site_serves(expected, wait=45):
     why = "no answer"
-    deadline = time.time() + wait
-    while time.time() < deadline:
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
         try:
-            got = requests.get("https://philreviews.org/health", timeout=10).json().get("reviews")
+            got = _live_identity()
             if got == expected:
                 return True
-            why = f"site reports {got} reviews, uploaded database has {expected}"
-        except Exception as e:
-            why = f"could not ask the site ({type(e).__name__}: {e})"
+            why = f"site reports {got}, uploaded database has {expected}"
+        except Exception as exc:
+            why = f"could not ask the site ({type(exc).__name__}: {exc})"
         time.sleep(3)
-    log.warning(f"Live check failed: {why}")
+    log.warning("Live check failed: %s", why)
     return False
 
 
-def sync_to_fly(retries=3):
-    """Upload the database to Fly.io and swap it in live, retrying on failure.
-
-    Returns True if production was successfully updated, False otherwise.
-    Each attempt is self-contained (uploads to a temp path and atomically
-    swaps the old DB out only after the new one is in place), so retrying is
-    safe. Transient Fly/network errors were causing production to silently go
-    stale for a week; the retry plus the boolean return let update.py surface
-    a real failure in the admin email instead of always reporting "(OK)".
-    """
-    for attempt in range(1, retries + 1):
-        if _sync_once():
-            return True
-        if attempt < retries:
-            backoff = 30 * attempt  # 30s, then 60s
-            log.warning(
-                f"Fly.io sync attempt {attempt}/{retries} failed; retrying in {backoff}s")
-            time.sleep(backoff)
-    msg = f"Fly.io sync failed after {retries} attempts — production not updated"
-    log.error(msg)
-    notify_failure("sync_to_fly", msg)
-    return False
-
-
-def _sync_once():
-    """One sync attempt. Returns True on success, False on failure. Logs
-    failures but does not alert (the caller alerts once retries are exhausted).
-
-    Creates a clean copy (no WAL), compresses with gzip (~65 MB vs ~200 MB),
-    uploads via sftp, then decompresses on the remote machine.
-    """
-    log.info("Syncing database to Fly.io...")
-    clean_path = db.DB_PATH + ".upload"
-    gz_path = clean_path + ".gz"
-    try:
-        # Clean up any leftovers from a prior failed attempt
-        for p in (clean_path, gz_path, clean_path + "-wal", clean_path + "-shm"):
-            if os.path.exists(p):
-                os.remove(p)
-
-        # Create a clean copy with DELETE journal mode (no WAL dependency)
-        shutil.copy2(db.DB_PATH, clean_path)
-        for ext in ("-wal", "-shm"):
-            src = db.DB_PATH + ext
-            if os.path.exists(src):
-                shutil.copy2(src, clean_path + ext)
-        conn = sqlite3.connect(clean_path)
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        conn.execute("PRAGMA journal_mode=DELETE")
-        # Checked here, not on the server: there it took minutes of a small
-        # shared CPU that was also serving readers, often ran past its time
-        # limit (so the whole upload began again), and helped take the site down
-        # on 2026-12-21. gunzip's checksum proves the server's copy is this one.
-        sound = conn.execute("PRAGMA integrity_check").fetchone()[0]
-        conn.close()
-        if sound != "ok":
-            log.error(f"Local database failed its integrity check: {sound}")
-            return False
-        for ext in ("-wal", "-shm"):
-            p = clean_path + ext
-            if os.path.exists(p):
-                os.remove(p)
-
-        # Compress for faster/more reliable upload
-        with open(clean_path, "rb") as f_in, gzip.open(gz_path, "wb") as f_out:
-            shutil.copyfileobj(f_in, f_out)
-        os.remove(clean_path)
-        log.info(f"Compressed DB: {os.path.getsize(gz_path) / 1024 / 1024:.1f} MB")
-
-        # Upload to a temp path (atomic swap: never delete old DB before new is verified)
-        subprocess.run(
-            ["fly", "ssh", "console", "-a", FLY_APP, "-C",
-             "rm -f /tmp/reviews_new.db.gz /data/reviews_new.db.gz /data/reviews_new.db"],
-            cwd=ROOT, capture_output=True, text=True, timeout=30,
-        )
-
-        result = subprocess.run(
-            ["fly", "ssh", "sftp", "shell", "-a", FLY_APP],
-            # To the machine's own disk, not the 1 GB data volume: the volume
-            # then only ever holds the live database and the new one. With the
-            # compressed copy there as well it ran out of room on 2026-10-11
-            # ("No space left on device") and two syncs were lost.
-            input=f"put {gz_path} /tmp/reviews_new.db.gz\n",
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            timeout=600,
-        )
-        os.remove(gz_path)
-
-        if result.returncode != 0:
-            log.error(f"DB upload failed: {result.stderr}")
-            return False
-
-        # Decompress on the remote (subscribers.db is separate, never touched)
-        unpack = subprocess.run(
-            ["fly", "ssh", "console", "-a", FLY_APP, "-C",
-             "sh -c 'nice -n 19 gunzip -c /tmp/reviews_new.db.gz > /data/reviews_new.db"
-             " && echo UNPACK_OK; rm -f /tmp/reviews_new.db.gz; df -h /data | tail -1'"],
-            cwd=ROOT, capture_output=True, text=True, timeout=600,
-        )
-        # This step used to go unchecked, so a failed unpack surfaced one step
-        # later as "remote_rows=-1" with nothing to say why.
-        if "UNPACK_OK" not in (unpack.stdout or ""):
-            detail = " ".join(((unpack.stdout or "") + " " + (unpack.stderr or "")).split())[-300:]
-            log.error(f"Could not unpack the uploaded DB on Fly (is /data full?): {detail}")
-            subprocess.run(["fly", "ssh", "console", "-a", FLY_APP, "-C", "rm -f /data/reviews_new.db"],
-                           cwd=ROOT, capture_output=True, text=True, timeout=30)
-            return False
-
-        # Verify the uploaded DB BEFORE swapping it into place: a truncated or
-        # corrupt upload that still exited 0 would otherwise overwrite good
-        # production data. The unpack above checked the gzip checksum; this
-        # opens the file and counts the rows (the image has python3 but not the
-        # sqlite3 CLI).
-        check = subprocess.run(
-            ["fly", "ssh", "console", "-a", FLY_APP, "-C",
-             "python3 -c \"import sqlite3;"
-             "c=sqlite3.connect('/data/reviews_new.db');"
-             "print('ok');"
-             "print(c.execute('SELECT COUNT(*) FROM reviews').fetchone()[0])\""],
-            cwd=ROOT, capture_output=True, text=True, timeout=120,
-        )
-        out = [ln.strip() for ln in (check.stdout or "").replace("\r", "").splitlines() if ln.strip()]
-        local_n = _local_review_count()
-        remote_n = int(out[-1]) if out and out[-1].isdigit() else -1
-        if check.returncode != 0 or not out or out[0] != "ok" or remote_n < local_n * 0.95:
-            log.error(
-                f"Uploaded DB failed verification (opened={out[0] if out else '?'}, "
-                f"remote_rows={remote_n}, local_rows={local_n}); aborting swap, "
-                "production left untouched")
-            return False
-
-        result = subprocess.run(
-            ["fly", "ssh", "console", "-a", FLY_APP, "-C",
-             # The -wal/-shm files belong to the database being replaced. Left
-             # beside the new file, SQLite replays them into it on the next open
-             # and corrupts it: 2026-09-27 a deploy's schema migration wrote to
-             # the WAL, the swap kept it, and production went "database disk
-             # image is malformed". They go out with the old file.
-             # One rename, so there is never a moment with no reviews.db for a
-             # request to open (or to create empty).
-             "sh -c 'rm -f /data/reviews.db-wal /data/reviews.db-shm;"
-             " mv -f /data/reviews_new.db /data/reviews.db'"],
-            cwd=ROOT, capture_output=True, text=True, timeout=60,
-        )
-        if result.returncode != 0:
-            log.error(f"Remote swap failed: {result.stderr}")
-            return False
-
-        # No restart: the running app sees reviews.db is a new file on its next
-        # request and reopens (db._check_db_replaced). `fly apps restart` left
-        # the site refusing connections for ~13 s on every sync, which Search
-        # Console reported as 5xx (2026-10-22). Reload and restart are only
-        # fallbacks, if the live site doesn't come back with the new count.
-        log.info("Database uploaded. Checking the live site picked it up...")
-        if _site_serves():
-            log.info("Fly.io deploy complete")
-            return True
-        log.warning("Live site still on the old database; reloading gunicorn")
-        reload = subprocess.run(
-            ["fly", "ssh", "console", "-a", FLY_APP, "-C",
-             f"python3 -c \"{_RELOAD_SCRIPT}\""],
-            cwd=ROOT, capture_output=True, text=True, timeout=90,
-        )
-        if "RELOADED" not in (reload.stdout or "") or not _site_serves():
-            log.warning("Graceful reload not confirmed; restarting app instead")
-            subprocess.run(
-                ["fly", "apps", "restart", FLY_APP],
-                cwd=ROOT, check=True, capture_output=True, text=True, timeout=60,
-            )
-        log.info("Fly.io deploy complete")
-        return True
-    except Exception:
-        log.exception("Fly.io sync attempt failed")
-        for p in (clean_path, gz_path):  # best-effort local temp cleanup
+@contextmanager
+def _publication_lock(timeout=300):
+    # Editorial and scheduled jobs share the same local catalog.
+    with open(str(db.DB_PATH) + ".upload.lock", "a") as lock:
+        deadline = time.monotonic() + timeout
+        while True:
             try:
-                if os.path.exists(p):
-                    os.remove(p)
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Another catalog publication is still running")
+                time.sleep(1)
+        yield
+
+
+def _validate(conn, stats):
+    if conn.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+        raise ValueError("SQLite integrity check failed")
+    # rank=1 compares the FTS index against the actual external content.
+    conn.execute("INSERT INTO reviews_fts(reviews_fts,rank) VALUES('integrity-check',1)")
+    if not conn.execute("SELECT rowid FROM reviews_fts WHERE reviews_fts MATCH 'ethics' LIMIT 1").fetchone():
+        raise ValueError("Search smoke test failed")
+    counts = conn.execute("SELECT count(*), count(book_key) FROM reviews").fetchone()
+    books = conn.execute("SELECT count(*),sum(review_count) FROM books").fetchone()
+    if not books[0] or books != (stats["books"], stats["reviews_keyed"]) or counts[1] != books[1]:
+        raise ValueError("Book coverage changed after rebuild")
+    if conn.execute("""
+        SELECT 1 FROM books LEFT JOIN
+          (SELECT book_key, count(*) AS n FROM reviews WHERE book_key IS NOT NULL
+           GROUP BY book_key) USING(book_key)
+        WHERE n IS NULL OR review_count != n LIMIT 1""").fetchone():
+        raise ValueError("Stale book counts")
+    if conn.execute("""
+        SELECT 1 FROM book_slug_redirects AS d LEFT JOIN books AS b ON b.slug=d.new_slug
+        WHERE b.slug IS NULL OR d.old_slug IN (SELECT slug FROM books) LIMIT 1""").fetchone():
+        raise ValueError("Invalid book redirect")
+    return counts[0]
+
+
+def _snapshot(path):
+    """All publishers rebuild after edits, even when the net change is zero."""
+    from scripts import build_books
+    with closing(db.open_catalog()) as source:
+        if not source.execute("SELECT 1 FROM reviews LIMIT 1").fetchone():
+            raise ValueError("Refusing to publish an empty database")
+    release = uuid.uuid4().hex
+    deadline = time.monotonic() + 180
+
+    def progress(status, remaining, total):
+        if time.monotonic() > deadline:
+            raise TimeoutError("Timed out taking catalog snapshot")
+
+    with closing(sqlite3.connect(path)) as staged:
+        def copy_indexed_catalog(source):
+            source.backup(staged, pages=2048, progress=progress)
+
+        stats = build_books.rebuild(snapshot=copy_indexed_catalog)
+        log.info("Book index: %s", stats)
+        if staged.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
+            raise RuntimeError("Snapshot still depends on WAL")
+        with staged:
+            count = _validate(staged, stats)
+            staged.execute("DROP TABLE IF EXISTS catalog_release")
+            staged.execute("CREATE TABLE catalog_release(release_id TEXT PRIMARY KEY, "
+                           "review_count INTEGER NOT NULL)")
+            staged.execute("INSERT INTO catalog_release VALUES (?,?)", (release, count))
+    return count, release
+
+
+def _check_size(count, live_count, approved_count):
+    if count <= 0 or (count != approved_count and
+                      (count < 200_000 or count * 100 < live_count * 95)):
+        raise ValueError(f"Unexpected catalog size {count} (live {live_count}). "
+                         "Inspect the change before approving that exact count.")
+
+
+def _console(command, timeout=60):
+    return subprocess.run(["fly", "ssh", "console", "-a", FLY_APP, "-C", command],
+                          cwd=ROOT, capture_output=True, text=True, timeout=timeout, check=True)
+
+
+def _transfer(archive, expected, previous):
+    count, release = expected
+    # The compressed upload goes on the VM's /tmp, never on the small /data volume.
+    remote_gz = f"/tmp/reviews-{release}.db.gz"
+    remote_db = f"/data/reviews-{release}.db"
+    try:
+        # A sync killed midway never reaches the cleanup below, and its unpacked
+        # copy (~430 MB) would leave the 1 GB volume no room for this one. The
+        # publication lock means nothing else is using these files.
+        _console("sh -c 'rm -f /tmp/reviews-*.db.gz /data/reviews-*.db'")
+        subprocess.run(["fly", "ssh", "sftp", "shell", "-a", FLY_APP],
+                       input=f"put {archive} {remote_gz}\n", cwd=ROOT, capture_output=True,
+                       text=True, timeout=600, check=True)
+        unpack = _console(f"sh -c 'nice -n 19 gunzip -c {remote_gz} > {remote_db} "
+                          "&& echo UNPACK_OK'", timeout=600)
+        if "UNPACK_OK" not in unpack.stdout.split():
+            raise RuntimeError("Could not unpack the uploaded DB")
+        installer = (Path(ROOT) / "scripts" / "install_catalog.py").read_bytes()
+        encoded = base64.b64encode(installer).decode()
+        result = _console(
+            f"""python3 -c "import base64; exec(base64.b64decode('{encoded}'))" """
+            f"{count} {release} {previous[0]} {previous[1]}", timeout=120)
+        if "SWAP_OK" not in result.stdout.split():
+            raise RuntimeError("Remote swap was not confirmed")
+    finally:
+        try:
+            _console(f"rm -f {remote_gz} {remote_db}")
+        except Exception:
+            log.warning("Could not clean up release %s", release, exc_info=True)
+
+
+def _verify_live(expected):
+    if _site_serves(expected):
+        return True
+    log.warning("Reloading gunicorn after failed publication check")
+    reload = _console(f'python3 -c "{_RELOAD_SCRIPT}"', timeout=90)
+    if "RELOADED" in reload.stdout.splitlines() and _site_serves(expected):
+        return True
+    log.warning("Reload unconfirmed, restarting app")
+    subprocess.run(["fly", "apps", "restart", FLY_APP], cwd=ROOT, check=True,
+                   capture_output=True, text=True, timeout=60)
+    return _site_serves(expected)
+
+
+def _retain(archive, release):
+    """Keep the two most recent verified snapshots off the Fly volume."""
+    directory = Path(db.DB_PATH).parent / "backups" / "published"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.replace(archive, directory / f"reviews-{release}.db.gz")
+    copies = sorted(directory.glob("reviews-*.db.gz"), key=lambda p: p.stat().st_mtime)
+    for old in copies[:-2]:
+        old.unlink()
+
+
+def _clear_stale_uploads(directory):
+    """Remove working copies left behind by a sync that was killed."""
+    for old in directory.parent.glob("reviews.db.upload-*"):
+        if old != directory and old.is_dir():
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def _publish(directory, retries, approved_count):
+    path = directory / "reviews.db"
+    archive = directory / "reviews.db.gz"
+    _require_checks_complete()
+    expected = _snapshot(path)
+    _require_checks_complete()
+    with path.open("rb") as src, gzip.open(archive, "wb") as dst:
+        shutil.copyfileobj(src, dst)
+    previous = None
+    for attempt in range(1, retries + 1):
+        try:
+            live = _live_identity()
+            if live == expected:  # the swap succeeded but the SSH reply was lost
+                return expected, archive
+            if previous is None:
+                previous = live
+            if previous != live:
+                raise ValueError("Another release was published during this sync")
+            _check_size(expected[0], live[0], approved_count)
+            _transfer(archive, expected, previous)
+        except ValueError:
+            raise
+        except Exception:
+            if attempt == retries:
+                raise
+            log.exception("Transfer %s failed, retrying the same snapshot", attempt)
+            time.sleep(30 * attempt)
+            continue
+        if not _verify_live(expected):
+            raise RuntimeError("Release was swapped but could not be verified after restart")
+        return expected, archive
+    raise ValueError("At least one publication attempt is required")
+
+
+def sync_to_fly(retries=3, *, approved_count=None):
+    """True only after the site reports this exact release and review count."""
+    try:
+        with _publication_lock(), tempfile.TemporaryDirectory(
+                prefix="reviews.db.upload-", dir=Path(db.DB_PATH).parent) as tmp:
+            _clear_stale_uploads(Path(tmp))
+            expected, archive = _publish(Path(tmp), retries, approved_count)
+            try:
+                _retain(archive, expected[1])
             except OSError:
-                pass
+                log.exception("Published, but could not archive the verified snapshot")
+                notify_failure("catalog_backup", "Verified release could not be archived")
+            log.info("Fly.io deploy complete: %s", expected)
+            return True
+    except Exception as exc:
+        log.exception("Catalog publication failed")
+        notify_failure("sync_to_fly", str(exc))
         return False

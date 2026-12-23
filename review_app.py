@@ -202,14 +202,11 @@ def apply_decisions(accept, reject, flags, fixes=()):
 SYNC_LOG = os.path.join(ROOT, "review_sync.log")
 
 
-_SYNC = "from deploy import sync_to_fly; sync_to_fly()"
-# an applied fix changes titles and names, which the search index and the book
-# pages only pick up on a rebuild
-_REBUILD = ("import sys; sys.path.insert(0, 'scripts'); import db, build_books; "
-            "build_books.rebuild(); db.rebuild_fts(); ")
+# Every sync refreshes the book index, including rejection-only batches.
+_SYNC = "from deploy import sync_to_fly; raise SystemExit(0 if sync_to_fly() else 1)"
 
 
-def background_sync(rebuild=False):
+def background_sync():
     """Sync to production in a detached subprocess (a fresh process inherits the
     LaunchAgent env and is independent of the Flask request lifecycle), logging
     the outcome to review_sync.log so failures are visible, not swallowed."""
@@ -218,7 +215,7 @@ def background_sync(rebuild=False):
             lf.write("--- sync triggered ---\n")
             lf.flush()
             r = subprocess.run(
-                [sys.executable, "-c", (_REBUILD if rebuild else "") + _SYNC],
+                [sys.executable, "-c", _SYNC],
                 cwd=ROOT, capture_output=True, text=True, timeout=900)
             if r.stdout:
                 lf.write(r.stdout)
@@ -451,7 +448,7 @@ def submit():
         if qd.get("decision") in ("approve", "reject"):
             db.decide_question(int(qd["id"]), qd["decision"], qd.get("note", ""))
             qmsg.append(qd["decision"] + "d")
-    threading.Thread(target=background_sync, args=(bool(fixes),), daemon=True).start()
+    threading.Thread(target=background_sync, daemon=True).start()
     extra = f" Question of the Week: {', '.join(qmsg)}." if qmsg else ""
     fixed = f"{len(fixes)} corrected, " if fixes else ""
     return jsonify({"message": f"{fixed}{len(accept)} kept, {len(flags)} flagged, {len(reject)} rejected.{extra}"})

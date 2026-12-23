@@ -10,6 +10,7 @@ deliberately NOT dropped: doing so merges "Collected Papers: Volume 1" with
 one book on the page of another, which is a correctness bug. Title variants of
 the same book are handled by reconcile_titles.py, which is human-reviewed.
 """
+from contextlib import closing
 import os
 import re
 import sqlite3
@@ -20,7 +21,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import db
-import assign_languages
+if __package__:
+    from . import assign_languages
+else:
+    import assign_languages
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS books (
@@ -97,11 +101,26 @@ def make_slug(title, author_last, taken):
     return slug
 
 
-def rebuild(verbose=False):
+def rebuild(verbose=False, *, snapshot=None):
     assign_languages.assign()   # new rows get their language before the sync
-    conn = sqlite3.connect(db.DB_PATH, timeout=60)
-    conn.row_factory = sqlite3.Row
-    conn.executescript(_SCHEMA)
+    with closing(db._connect(timeout=60)) as conn, conn:
+        conn.row_factory = sqlite3.Row
+        conn.executescript(_SCHEMA)
+        conn.execute("BEGIN IMMEDIATE")
+        stats = _rebuild(conn, verbose)
+        # Other connections cannot write during BEGIN IMMEDIATE. The
+        # connection's own commit does not increment its data_version.
+        version = conn.execute("PRAGMA data_version").fetchone()[0]
+        conn.commit()
+        db.invalidate_caches()
+        if snapshot:
+            snapshot(conn)
+            if conn.execute("PRAGMA data_version").fetchone()[0] != version:
+                raise RuntimeError("Catalog changed during snapshot, retry publication")
+    return stats
+
+
+def _rebuild(conn, verbose):
 
     # Keep slugs stable across rebuilds — a changing URL loses its ranking.
     existing = {r["book_key"]: r["slug"] for r in conn.execute("SELECT book_key, slug FROM books")}
@@ -111,13 +130,18 @@ def rebuild(verbose=False):
     # book page for them would be nonsense.
     role_words = ("author", "authors", "editor", "editors", "eds", "ed")
 
+    cols = [c[1] for c in conn.execute("PRAGMA table_info(reviews)")]
+    if "book_key" not in cols:
+        conn.execute("ALTER TABLE reviews ADD COLUMN book_key TEXT")
+    updates = []
     groups = {}
-    for r in conn.execute("""SELECT book_title t, book_author_first_name f,
+    for r in conn.execute("""SELECT id, book_key, book_title t, book_author_first_name f,
                                     book_author_last_name l, publication_date d
-                             FROM reviews WHERE COALESCE(TRIM(book_title),'') <> ''"""):
-        if (r["l"] or "").strip().lower() in role_words:
-            continue
-        key = book_key(r["t"], r["l"])
+                             FROM reviews"""):
+        role = (r["l"] or "").strip().lower() in role_words
+        key = None if role else book_key(r["t"], r["l"])
+        if key != r["book_key"]:
+            updates.append((key, r["id"]))
         if not key:
             continue
         g = groups.get(key)
@@ -151,18 +175,6 @@ def rebuild(verbose=False):
 
     # Stamp the key onto each review: the page must be one indexed lookup,
     # not a scan and re-normalise of 227k rows per request.
-    cols = [c[1] for c in conn.execute("PRAGMA table_info(reviews)")]
-    if "book_key" not in cols:
-        conn.execute("ALTER TABLE reviews ADD COLUMN book_key TEXT")
-    updates = []
-    for r in conn.execute(
-            "SELECT id, book_title t, book_author_last_name l FROM reviews "
-            "WHERE COALESCE(TRIM(book_title),'') <> ''"):
-        if (r["l"] or "").strip().lower() in role_words:
-            continue
-        k = book_key(r["t"], r["l"])
-        if k:
-            updates.append((k, r["id"]))
     conn.executemany("UPDATE reviews SET book_key = ? WHERE id = ?", updates)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_book_key ON reviews(book_key)")
 
@@ -176,17 +188,15 @@ def rebuild(verbose=False):
     # A redirect never shadows a live page or points at one that's gone
     conn.execute("DELETE FROM book_slug_redirects WHERE old_slug IN (SELECT slug FROM books)"
                  " OR new_slug NOT IN (SELECT slug FROM books)")
-    conn.commit()
     stats = {
         "redirects_added": len(redirects),
         "books": len(rows),
         "multi_review": sum(1 for r in rows if r[5] > 1),
         "slugs_reused": sum(1 for k in groups if k in existing),
-        "reviews_keyed": len(updates),
+        "reviews_keyed": sum(g["n"] for g in groups.values()),
     }
     if verbose:
         print(stats)
-    conn.close()
     return stats
 
 
