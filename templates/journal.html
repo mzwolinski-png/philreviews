@@ -61,7 +61,7 @@
     <h1 class="page-title">{{ journal_name }}</h1>
     <p class="page-stats">{{ "{:,}".format(total) }} reviews &middot; {{ min_year }}&ndash;{{ max_year }}</p>
 
-    <p class="page-cta"><a href="/#journals={{ journal_name | url_encode }}" class="quick-action-btn">Search reviews from {{ journal_name | strip_the }}</a></p>
+    <p class="page-cta"><a href="/#j={{ journal_id }}" class="quick-action-btn">Search reviews from {{ journal_name | strip_the }}</a></p>
 
     <div class="table-wrap">
         <table class="seo-table">
@@ -76,10 +76,10 @@
             <tbody>
                 {% for r in reviews %}
                 <tr>
-                    <td>{% if r.link %}<a href="{{ r.link }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.book_slug %} <a class="book-count" href="/book/{{ r.book_slug }}" title="All reviews of this book">{{ r.book_reviews }} reviews</a>{% endif %}</td>
+                    <td>{% if r.link %}<a href="{{ r.link }}">{{ r.title }}</a>{% elif r.work_slug %}<a class="title-link" href="/book/{{ r.work_slug }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.book_slug %} <a class="book-count" href="/book/{{ r.book_slug }}" title="All reviews of this book">{{ r.book_reviews }} reviews</a>{% endif %}{% if r.citation %}<br><small class="muted">{{ r.citation }}</small>{% endif %}</td>
                     <td>{{ r.author }}</td>
                     <td>{{ r.reviewer }}</td>
-                    <td class="date">{{ r.date }}</td>
+                    <td class="date">{{ r.date_label }}</td>
                 </tr>
                 {% endfor %}
             </tbody>

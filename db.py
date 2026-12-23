@@ -5,6 +5,7 @@ Single module for all database operations — replaces Airtable.
 
 from contextlib import closing
 from pathlib import Path
+import hashlib
 import re
 import sqlite3
 import threading
@@ -617,7 +618,50 @@ def update_author(review_link: str, first: str, last: str):
 # Server-side search & metadata
 # ---------------------------------------------------------------------------
 
+def journal_id(name):
+    """Stable, URL-safe identifier independent of cache order or review counts."""
+    return hashlib.blake2s(name.encode("utf-8"), digest_size=10).hexdigest()
+
+
+def legacy_journals(value, names):
+    """Parse older links only when the whole value consists of known names."""
+    if value in names:
+        return [value]
+    # Match longer names first, including any internal commas. Do not turn
+    # an unrecognised name into a partial filter for Ethics or Philosophy.
+    parts = value.split(",")
+    width = 1 + max((name.count(",") for name in names), default=0)
+    next_part = {len(parts): None}
+    for i in reversed(range(len(parts))):
+        for j in range(min(i + width, len(parts)), i, -1):
+            if j in next_part and ",".join(parts[i:j]) in names:
+                next_part[i] = j
+                break
+    result, i = [], 0
+    while i in next_part and i < len(parts):
+        j = next_part[i]
+        result.append(",".join(parts[i:j]))
+        i = j
+    return result
+
+
+_REVIEW_TYPES = ("review", "review_essay", "")
+_RESTRICTED = ("restricted", "subscription", "paywalled")
+
+
+def display_type(value):
+    return "review" if (value or "") in _REVIEW_TYPES else value
+
+
+def display_access(value):
+    label = (value or "").strip()
+    if label.lower() in _RESTRICTED:
+        return "Restricted"
+    return "Open" if label.lower() == "open" else label
+
+
 _SORT_COLUMNS = {
+    "added": "created_at",
     "title": "book_title",
     "author": "book_author_last_name",
     "reviewer": "reviewer_last_name",
@@ -672,6 +716,22 @@ def invalidate_caches():
     _read_generation += 1
 
 
+def book_words(text):
+    """Fold Latin accents but keep other scripts and their vowel marks."""
+    words = []
+    latin = False
+    for ch in unicodedata.normalize("NFD", (text or "").lower()):
+        if unicodedata.category(ch).startswith("M"):
+            if not latin and words and words[-1] != " ":
+                words.append(ch)
+        elif ch.isalnum():
+            latin = unicodedata.name(ch, "").startswith("LATIN ")
+            words.append(ch)
+        elif words and words[-1] != " ":
+            words.append(" ")
+    return unicodedata.normalize("NFC", "".join(words).strip())
+
+
 def _relevance_order(q):
     """ORDER BY for "best match", with its parameters.
 
@@ -692,9 +752,7 @@ def _relevance_order(q):
     matches = [book % whole, reviewer % whole]
     if partial != whole:
         matches += [book % partial, reviewer % partial]
-    folded = unicodedata.normalize("NFKD", q)
-    folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
-    key = re.sub(r"[^a-z0-9]+", " ", folded.lower().replace("&", " and ")).strip()
+    key = book_words(q.replace("&", " and "))
     steps, params = [], []
     if key:
         steps = [
@@ -720,7 +778,8 @@ def _relevance_order(q):
 def search_reviews(q=None, title=None, author=None, reviewer=None,
                    journals=None, subfields=None, year_from=None, year_to=None,
                    access=None, entry_type=None, languages=None,
-                   sort="date", sort_dir="desc", page=1, per_page=25):
+                   sort="date", sort_dir="desc", page=1, per_page=25,
+                   exclude_journals=False):
     """Server-side search with FTS5, filters, sorting, and pagination.
 
     Returns dict: {reviews, total, page, per_page, total_pages}
@@ -759,7 +818,10 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
         params.extend([f"%{reviewer}%", f"%{reviewer}%", f"%{reviewer}%"])
     if journals:
         placeholders = ", ".join("?" for _ in journals)
-        conditions.append(f"publication_source IN ({placeholders})")
+        if exclude_journals:
+            conditions.append(f"COALESCE(publication_source,'') NOT IN ({placeholders})")
+        else:
+            conditions.append(f"publication_source IN ({placeholders})")
         params.extend(journals)
     if subfields:
         placeholders = ", ".join("?" for _ in subfields)
@@ -775,12 +837,16 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
         conditions.append("CAST(SUBSTR(publication_date, 1, 4) AS INTEGER) <= ?")
         params.append(year_to)
     if access:
-        # Case-insensitive: stored values have drifted between 'Open'/'open'
-        # (and historically 'Paywalled'/'Subscription'), while the filter UI
-        # sends lowercase — an exact match silently returned a subset.
-        conditions.append("lower(access_type) = lower(?)")
-        params.append(access)
-    if entry_type:
+        if display_access(access) == "Restricted":
+            conditions.append("lower(trim(access_type)) IN (?,?,?)")
+            params.extend(_RESTRICTED)
+        else:
+            conditions.append("lower(trim(access_type)) = lower(?)")
+            params.append(access)
+    if entry_type == "review":
+        conditions.append("coalesce(entry_type,'') IN (?,?,?)")
+        params.extend(_REVIEW_TYPES)
+    elif entry_type:
         conditions.append("entry_type = ?")
         params.append(entry_type)
     if languages:
@@ -801,7 +867,7 @@ def search_reviews(q=None, title=None, author=None, reviewer=None,
         order, order_params = _relevance_order(q)
 
     # Check general query cache
-    cache_key = (where, tuple(params), order, page, per_page)
+    cache_key = (where, tuple(params), order, tuple(order_params), page, per_page)
     now = time.time()
     cached = _query_cache.get(cache_key)
     if cached and now < cached["expires"]:
@@ -864,12 +930,8 @@ def get_symposium_peers(symposium_group: str, exclude_id: int) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def get_symposium_peers_batch(groups: dict[str, int]) -> dict[str, list[dict]]:
-    """Batch fetch peers for multiple symposium groups.
-
-    groups: {symposium_group: exclude_id}
-    Returns: {symposium_group: [peer_dicts]}
-    """
+def get_symposium_peers_batch(groups):
+    """All contributions per group. Each rendered row excludes its own ID."""
     if not groups:
         return {}
     conn = _get_read_conn()
@@ -877,14 +939,13 @@ def get_symposium_peers_batch(groups: dict[str, int]) -> dict[str, list[dict]]:
     placeholders = ", ".join("?" for _ in groups)
     rows = conn.execute(
         f"SELECT * FROM reviews WHERE symposium_group IN ({placeholders})",
-        list(groups.keys()),
+        list(groups),
     ).fetchall()
     result = {g: [] for g in groups}
     for r in rows:
         row = dict(r)
         grp = row["symposium_group"]
-        if grp in groups and row["id"] != groups[grp]:
-            result[grp].append(row)
+        result[grp].append(row)
     return result
 
 
@@ -908,7 +969,7 @@ def get_metadata():
         "WHERE publication_source IS NOT NULL AND publication_source != '' "
         "GROUP BY publication_source ORDER BY cnt DESC"
     ).fetchall()
-    journals = [{"name": r[0], "count": r[1]} for r in journals_rows]
+    journals = [{"name": r[0], "id": journal_id(r[0]), "count": r[1]} for r in journals_rows]
 
     year_row = conn.execute(
         "SELECT MIN(CAST(SUBSTR(publication_date, 1, 4) AS INTEGER)), "
@@ -919,11 +980,16 @@ def get_metadata():
     min_year = year_row[0] or 2000
     max_year = year_row[1] or 2026
 
-    subfield_rows = conn.execute(
-        "SELECT subfield_primary, COUNT(*) as cnt FROM reviews "
-        "WHERE subfield_primary IS NOT NULL AND subfield_primary != '' "
-        "GROUP BY subfield_primary ORDER BY cnt DESC"
-    ).fetchall()
+    # Count both tags, once per review even if the two tags coincide.
+    subfield_rows = conn.execute("""
+        SELECT code, COUNT(*) AS cnt FROM (
+            SELECT subfield_primary AS code FROM reviews
+            UNION ALL
+            SELECT subfield_secondary FROM reviews
+            WHERE subfield_secondary IS NOT subfield_primary
+        ) WHERE code IS NOT NULL AND code != ''
+        GROUP BY code ORDER BY cnt DESC, code
+    """).fetchall()
     subfields = [{"code": r[0], "count": r[1]} for r in subfield_rows]
 
     language_rows = conn.execute(
@@ -1104,14 +1170,15 @@ def norm_follow_value(s: str) -> str:
     return re.sub(r'\s+', ' ', s).strip()
 
 
-def add_follow(email: str, follow_type: str, value: str, token: str) -> str:
+def add_follow(email: str, follow_type: str, value: str, token: str, *, book_slug=None) -> str:
     """Register a follow (book title or author). Returns one of:
     'active'  — the email already has a verified subscription/follow, so the
                 new follow is live immediately;
     'pending' — new email, verification required (send them the token link);
     'exists'  — this exact follow is already registered for this email."""
     email = email.lower().strip()
-    norm = norm_follow_value(value)
+    # The legacy normalizer can never emit a colon. Keep old alerts intact.
+    norm = "slug:" + book_slug if follow_type == "book" and book_slug else norm_follow_value(value)
     with _sub_connect() as conn:
         dup = conn.execute(
             "SELECT verified FROM follows WHERE email=? AND follow_type=? AND norm_value=?",
@@ -1200,21 +1267,33 @@ def get_book(slug: str):
     return {"book": dict(book), "reviews": [dict(r) for r in reviews]}
 
 
-def get_books_by_author(author_last: str, exclude_slug: str = "", limit: int = 8):
-    """Other books by the same author, for cross-linking book pages.
-
-    Surname-only, which is how the author is stored; a common surname will mix
-    two people, so this is presented as a browse aid rather than a claim.
-    """
-    if not (author_last or "").strip():
+def get_books_by_author(author_first, author_last, exclude_slug="", limit=8):
+    """Only recommend matching full names. Never infer identity from surname alone."""
+    first = (author_first or "").strip().rstrip(".")
+    last = (author_last or "").strip()
+    if not last or not any(len(word) > 1 for word in re.findall(r"[^\W\d_]+", first)):
         return []
-    conn = _get_read_conn()
-    conn.row_factory = sqlite3.Row
-    return [dict(r) for r in conn.execute(
-        """SELECT slug, title, review_count FROM books
-           WHERE lower(author_last) = lower(?) AND slug <> ?
-           ORDER BY review_count DESC, title LIMIT ?""",
-        (author_last.strip(), exclude_slug, limit))]
+    return [dict(r) for r in _get_read_conn().execute(
+        """SELECT slug,title,author_first,author_last,review_count FROM books
+           WHERE lower(author_last)=lower(?) AND lower(rtrim(trim(author_first),'.'))=lower(?)
+           AND slug<>? ORDER BY review_count DESC,title LIMIT ?""",
+        (last, first, exclude_slug, limit))]
+
+
+def other_authors(first, last, limit=5):
+    """Offer separate searches for other given names under this surname."""
+    own = book_words(first).split()
+    names = []
+    for name, in _get_read_conn().execute("""
+            SELECT rtrim(trim(author_first), '.') AS given FROM books
+            WHERE lower(author_last)=lower(?) AND author_first != ''
+            GROUP BY lower(given) ORDER BY sum(review_count) DESC, given""", (last,)):
+        given = book_words(name).split()
+        if given and len(given[0]) > 1 and given[:1] != own[:1]:
+            names.append(f"{name} {last}")
+            if len(names) >= limit:
+                break
+    return names
 
 
 def get_books_for_sitemap(min_reviews: int = 1, limit: int = 0, offset: int = 0):

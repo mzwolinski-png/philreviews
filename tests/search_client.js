@@ -1,0 +1,89 @@
+// Run with node tests/search_client.js. Exercise the shipped event handlers
+// with a minimal DOM, a synthetic journal catalog and no network requests.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const path = require("node:path");
+const journals = Array.from({length: 500}, (_, i) => ({
+  name: ["Mind", "Ethics", "Ethics, Place and Environment"][i] || "Journal " + i,
+  id: String(i).padStart(20, "0"), count: 1
+}));
+const listeners = {};
+const fields = {};
+const requests = [];
+const changes = [];
+const location = {pathname: "/", hash: "#journals=Ethics%2C+Place+and+Environment&page=2&per_page=100&type=review&year=1980-2000"};
+function element() {
+  return {
+    style: {}, value: "", classList: {toggle() {}, remove() {}, add() {}},
+    querySelectorAll: () => [], querySelector: () => ({}),
+    addEventListener(name, fn) { this[name] = fn; },
+    set textContent(value) { this.innerHTML = String(value); },
+    get textContent() { return this.innerHTML; }
+  };
+}
+function record(method, url) {
+  changes.push(method);
+  location.hash = url.slice(1);
+}
+const context = {
+  URLSearchParams, AbortController, clearTimeout, setTimeout, console,
+  document: {
+    addEventListener(name, fn) { listeners[name] = fn; },
+    getElementById(id) { return fields[id] ||= element(); },
+    querySelectorAll: () => [], createElement: element
+  },
+  window: {location, addEventListener(name, fn) { listeners[name] = fn; }},
+  history: {
+    pushState: (_, unused, url) => record("push", url),
+    replaceState: (_, unused, url) => record("replace", url)
+  },
+  async fetch(url, opts) {
+    if (url.startsWith("/api/metadata")) {
+      return {ok: true, json: () => ({journals, total: 500, languages: [{code: "en", count: 500}]})};
+    }
+    const params = opts.body || new URLSearchParams(url.split("?")[1]);
+    requests.push({url, params, method: opts.method || "GET"});
+    return {ok: true, json: () => ({page: Number(params.get("page")), total: 500, total_pages: 5, reviews: []})};
+  }
+};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../static/app.js"), "utf8"), context);
+const last = () => requests.at(-1).params;
+function restore(hash) {
+  location.hash = hash;
+  listeners.popstate();
+}
+async function run() {
+  await listeners.DOMContentLoaded();
+  assert.deepEqual(last().getAll("j"), [journals[2].id]);
+  assert.equal(last().get("year_to"), "2000");
+  assert.equal(last().get("page"), "2");
+  assert.equal(last().get("per_page"), "100");
+  fields["filter-type-review"].checked = false;
+  fields["filter-type-review"].change();
+  assert.equal(last().get("type"), "-");
+  assert.match(location.hash, /per_page=100/);
+  assert.equal(changes.at(-1), "push");
+  fields["journal-select-none"].click();
+  assert.equal(last().get("j"), "-");
+  const empty = location.hash;
+  restore("");
+  assert.equal(last().get("per_page"), "25");
+  assert.equal(last().has("type"), false);
+  assert.equal(last().has("year_from"), false);
+  assert.equal(last().has("j"), false);
+  restore(empty);
+  assert.equal(fields["journal-select-btn"].textContent, "No journals selected");
+  assert.equal(last().get("type"), "-");
+  restore("#omit=" + journals[0].id + "&sort=added-desc");
+  assert.deepEqual(last().getAll("omit"), [journals[0].id]);
+  assert.equal(last().get("sort"), "added");
+  assert.ok(requests.at(-1).url.length < 120);
+  restore("#" + journals.slice(0, 225).map(j => "j=" + j.id).join("&"));
+  assert.equal(requests.at(-1).method, "POST");
+  assert.equal(last().getAll("j").length, 225);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fields.loading.style.display, "none");
+  console.log("Search client checks passed");
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });

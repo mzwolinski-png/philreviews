@@ -204,6 +204,7 @@
             <select id="sort-by">
                 <option value="relevance-desc">Best match</option>
                 <option value="date-desc" selected>Newest</option>
+                <option value="added-desc">Recently added</option>
                 <option value="date-asc">Oldest</option>
                 <option value="title-asc">Title</option>
                 <option value="author-asc">Author</option>
@@ -242,11 +243,11 @@
             <tbody id="review-tbody">
             {% for r in initial_reviews|default([]) %}
                 <tr class="review-row" data-id="{{ r.id }}">
-                    <td>{% if r.link %}<a class="title-link" href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.book_slug %} <a class="book-count" href="/book/{{ r.book_slug }}" title="All reviews of this book">{{ r.book_reviews }} reviews</a>{% endif %}</td>
+                    <td>{% if r.link %}<a class="title-link" href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a>{% elif r.work_slug %}<a class="title-link" href="/book/{{ r.work_slug }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.book_slug %} <a class="book-count" href="/book/{{ r.book_slug }}" title="All reviews of this book">{{ r.book_reviews }} reviews</a>{% endif %}{% if r.citation %}<br><small class="muted">{{ r.citation }}</small>{% endif %}</td>
                     <td>{{ r.author }}</td>
                     <td>{{ r.reviewer }}</td>
                     <td>{{ r.journal }}</td>
-                    <td>{{ r.date }}</td>
+                    <td>{{ r.date_label }}</td>
                 </tr>
             {% endfor %}
             </tbody>
@@ -366,7 +367,7 @@ document.querySelector('.subfield-checkboxes').addEventListener('change', functi
     PhilReviews &mdash; built by <a href="https://mzwolinski.com" target="_blank" rel="noopener">Matt Zwolinski</a> &middot; <a href="mailto:mzwolinski@sandiego.edu">Contact</a> &middot; <a href="/changelog">Update Log</a>
     <br><small>&copy; 2026 Matt Zwolinski. PhilReviews is a bibliographic index. All review content is hosted by the original publishers.</small></footer>
 
-<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='app.js', v='search2') }}"></script>
 
 <script>
 // Cycles light -> dark -> system. "System" removes the attribute so the

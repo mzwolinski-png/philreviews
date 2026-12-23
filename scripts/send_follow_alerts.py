@@ -11,7 +11,8 @@ Matching (uses db.norm_follow_value — diacritic-stripped lowercase alnum):
 - author follow: the normalized follow value must appear as a token substring
   of the normalized "first last" author string (so joined multi-author
   strings like "Stephen Macedo and Frances Lee" match a "Frances Lee" follow).
-- book follow: normalized titles must match exactly, or one must extend the
+- book follow: match the chosen slug after resolving redirects.
+- legacy and explicit title-only alerts: normalized titles must match exactly, or one must extend the
   other at a word boundary (handles subtitle-present/absent variants).
 """
 
@@ -71,7 +72,7 @@ def _author_matches(norm_follow: str, norm_author: str) -> bool:
     return f" {norm_follow} " in f" {norm_author} "
 
 
-def match_follows(follows, reviews):
+def match_follows(follows, reviews, redirects=None):
     """Group matches per email: {email: [{follow_value, follow_type, token,
     reviews: [...]}]}."""
     per_email = {}
@@ -81,8 +82,12 @@ def match_follows(follows, reviews):
             author = " ".join(filter(None, [r.get("book_author_first_name"),
                                             r.get("book_author_last_name")]))
             if f["follow_type"] == "book":
-                ok = _title_matches(f["norm_value"],
-                                    db.norm_follow_value(r.get("book_title")))
+                identity = f["norm_value"]
+                if identity.startswith("slug:"):
+                    slug = identity[5:]
+                    ok = (redirects or {}).get(slug, slug) == r.get("book_slug")
+                else:
+                    ok = _title_matches(identity, db.norm_follow_value(r.get("book_title")))
             else:
                 ok = _author_matches(f["norm_value"], db.norm_follow_value(author))
             if ok:
@@ -120,12 +125,14 @@ def send_follow_alerts(since_utc: str, dry_run: bool = False) -> dict:
     reviews = [dict(r) for r in conn.execute(
         """SELECT book_title, book_author_first_name, book_author_last_name,
                   reviewer_first_name, reviewer_last_name, publication_source,
-                  review_link, doi
-           FROM reviews WHERE created_at >= ? AND entry_type != 'symposium'""",
+                  review_link, doi, b.slug AS book_slug
+           FROM reviews LEFT JOIN books b USING(book_key)
+           WHERE created_at >= ? AND coalesce(entry_type,'') != 'symposium'""",
         (since_utc,)).fetchall()]
+    redirects = dict(conn.execute("SELECT old_slug, new_slug FROM book_slug_redirects"))
     conn.close()
 
-    per_email = match_follows(follows, reviews)
+    per_email = match_follows(follows, reviews, redirects)
     sent = 0
     total = sum(len(m["reviews"]) for ms in per_email.values() for m in ms)
     for email, matches in per_email.items():

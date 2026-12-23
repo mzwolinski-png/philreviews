@@ -3,6 +3,8 @@
   "use strict";
 
   let allJournals = [];
+  let journalIds = new Map();
+  let timer, checkboxTimer, editing = false;
   let selectedJournals = new Set();
   let allSubfields = [];
   let selectedSubfields = new Set();
@@ -46,7 +48,7 @@
     if (!s) return "";
     const d = document.createElement("div");
     d.textContent = s;
-    return d.innerHTML;
+    return d.innerHTML.replace(/"/g, "&quot;");
   };
   const stripThe = (s) => s && (s.startsWith("The ") || s.startsWith("the ")) ? s.slice(4) : s;
   const nameLink = (type, value) => {
@@ -140,10 +142,14 @@
       fetchAndRender();
     });
 
-    let timer;
     const debounced = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => { state.page = 1; syncToUrl(); fetchAndRender(); }, 300);
+      timer = setTimeout(() => {
+        state.page = 1;
+        syncToUrl(editing);
+        editing = true;
+        fetchAndRender();
+      }, 300);
     };
     [els.globalSearch, els.titleFilter, els.authorFilter, els.reviewerFilter].forEach(
       (el) => el.addEventListener("input", debounced)
@@ -302,7 +308,7 @@
   /* ---------- API calls ---------- */
   async function fetchMetadata() {
     try {
-      const resp = await fetch("/api/metadata");
+      const resp = await fetch("/api/metadata?v=search2");
       const data = await resp.json();
       totalReviews = data.total;
 
@@ -310,6 +316,7 @@
       const sortKey = s => s.replace(/^The /i, '');
       const sorted = data.journals.slice().sort((a, b) => sortKey(a.name).localeCompare(sortKey(b.name)));
       allJournals = sorted.map(j => j.name);
+      journalIds = new Map(sorted.map(j => [j.name, j.id]));
       selectedJournals = new Set(allJournals);
 
       let journalHtml = "";
@@ -319,7 +326,6 @@
       });
       els.journalList.innerHTML = journalHtml;
 
-      let checkboxTimer;
       const debouncedCheckbox = () => {
         clearTimeout(checkboxTimer);
         checkboxTimer = setTimeout(() => { state.page = 1; syncToUrl(); fetchAndRender(); }, 200);
@@ -413,49 +419,25 @@
     updateFilterIndicator();
     settleSort();
 
-    const params = new URLSearchParams();
-    const g = els.globalSearch.value.trim();
-    if (g) params.set("q", g);
-    const ft = els.titleFilter.value.trim();
-    if (ft) params.set("title", ft);
-    const fa = els.authorFilter.value.trim();
-    if (fa) params.set("author", fa);
-    const fr = els.reviewerFilter.value.trim();
-    if (fr) params.set("reviewer", fr);
-
-    if (selectedJournals.size > 0 && selectedJournals.size < allJournals.length) {
-      params.set("journals", Array.from(selectedJournals).join(","));
-    }
-    if (selectedSubfields.size > 0 && selectedSubfields.size < allSubfields.length) {
-      params.set("subfield", Array.from(selectedSubfields).join(","));
-    }
-
-    if (selectedLanguages.size > 0 && selectedLanguages.size < allLanguages.length) {
-      params.set("language", Array.from(selectedLanguages).join(","));
-    }
-
-    const y1 = els.yearFrom.value;
-    if (y1) params.set("year_from", y1);
-    const y2 = els.yearTo.value;
-    if (y2) params.set("year_to", y2);
-
-    const ac = els.accessFilter.value;
-    if (ac) params.set("access", ac);
-    const showReviews = els.typeReview.checked;
-    const showSymposia = els.typeSymposium.checked;
-    if (showReviews && !showSymposia) params.set("type", "review");
-    else if (showSymposia && !showReviews) params.set("type", "symposium");
-
+    const params = filterParams();
     params.set("sort", state.sortKey);
     params.set("sort_dir", state.sortDir);
     params.set("page", state.page);
     params.set("per_page", state.perPage);
 
     try {
-      const resp = await fetch("/api/reviews?" + params.toString(), {
-        signal: currentController.signal,
-      });
+      const query = params.toString();
+      const signal = currentController.signal;
+      const resp = query.length > 3500
+        ? await fetch("/api/reviews", { method: "POST", body: params, signal })
+        : await fetch("/api/reviews?" + query, { signal });
+      if (!resp.ok) throw new Error("Search failed: " + resp.status);
       const data = await resp.json();
+      if (signal.aborted) return;
+      if (state.page !== data.page) {
+        state.page = data.page;
+        syncToUrl(true);
+      }
       els.loading.style.display = "none";
       renderResults(data);
     } catch (e) {
@@ -547,10 +529,8 @@
   }
 
   /* ---------- URL persistence ---------- */
-  function syncToUrl() {
-    settleSort();
+  function filterParams() {
     const params = new URLSearchParams();
-
     const g = els.globalSearch.value.trim();
     if (g) params.set("q", g);
     const ft = els.titleFilter.value.trim();
@@ -560,42 +540,73 @@
     const fr = els.reviewerFilter.value.trim();
     if (fr) params.set("reviewer", fr);
 
-    if (selectedSubfields.size > 0 && selectedSubfields.size < allSubfields.length) {
-      params.set("subfield", Array.from(selectedSubfields).join(","));
+    // Use the shorter side of the selection. A missing filter means all.
+    if (!selectedJournals.size && allJournals.length) params.set("j", "-");
+    else if (selectedJournals.size < allJournals.length) {
+      const omit = selectedJournals.size > allJournals.length / 2;
+      for (const name of allJournals) {
+        if (selectedJournals.has(name) !== omit) params.append(omit ? "omit" : "j", journalIds.get(name));
+      }
     }
-    if (selectedJournals.size > 0 && selectedJournals.size < allJournals.length) {
-      params.set("journals", Array.from(selectedJournals).join(","));
-    }
-
-    if (selectedLanguages.size > 0 && selectedLanguages.size < allLanguages.length) {
-      params.set("language", Array.from(selectedLanguages).join(","));
-    }
+    if (selectedSubfields.size < allSubfields.length)
+      params.set("subfield", Array.from(selectedSubfields).join(",") || "-");
+    if (selectedLanguages.size < allLanguages.length)
+      params.set("language", Array.from(selectedLanguages).join(",") || "-");
 
     const y1 = els.yearFrom.value;
+    if (y1) params.set("year_from", y1);
     const y2 = els.yearTo.value;
-    if (y1 || y2) {
-      params.set("year", (y1 || "") + "-" + (y2 || ""));
-    }
+    if (y2) params.set("year_to", y2);
 
     const ac = els.accessFilter.value;
     if (ac) params.set("access", ac);
-    if (els.typeReview.checked && !els.typeSymposium.checked) params.set("type", "review");
-    else if (els.typeSymposium.checked && !els.typeReview.checked) params.set("type", "symposium");
+    const showReviews = els.typeReview.checked;
+    const showSymposia = els.typeSymposium.checked;
+    if (showReviews && !showSymposia) params.set("type", "review");
+    else if (showSymposia && !showReviews) params.set("type", "symposium");
+    else if (!showReviews && !showSymposia) params.set("type", "-");
+    return params;
+  }
 
+  function syncToUrl(replace = false) {
+    editing = false;
+    settleSort();
+    const params = filterParams();
     if (sortChosen) params.set("sort", state.sortKey + "-" + state.sortDir);
-
     if (state.page > 1) params.set("page", state.page);
-
+    if (state.perPage !== 25) params.set("per_page", state.perPage);
     const hash = params.toString();
+    if (hash === window.location.hash.slice(1)) return;
     const url = window.location.pathname + (hash ? "#" + hash : "");
-    history.replaceState(null, "", url);
+    if (replace) history.replaceState(null, "", url);
+    else history.pushState(null, "", url);
+  }
+
+  function legacyJournals(value) {
+    if (journalIds.has(value)) return [value];
+    // Same longest complete match as db.legacy_journals.
+    const parts = value.split(",");
+    const width = allJournals.reduce((n, name) => Math.max(n, name.split(",").length), 1);
+    const next = new Map([[parts.length, null]]);
+    for (let i = parts.length - 1; i >= 0; --i) {
+      for (let j = Math.min(i + width, parts.length); j > i; --j) {
+        if (next.has(j) && journalIds.has(parts.slice(i, j).join(","))) {
+          next.set(i, j);
+          break;
+        }
+      }
+    }
+    const names = [];
+    for (let i = 0; next.get(i); i = next.get(i)) names.push(parts.slice(i, next.get(i)).join(","));
+    return names;
   }
 
   function readFromUrl() {
-    const hash = window.location.hash.slice(1);
-    if (!hash) return;
-
-    const params = new URLSearchParams(hash);
+    clearFilters();
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const advanced = ["title", "author", "reviewer", "type", "access"].some(k => params.has(k));
+    els.advancedPanel.classList.toggle("open", advanced);
+    els.advancedToggle.textContent = advanced ? "Hide Advanced Search" : "Advanced Search";
 
     if (params.has("q")) els.globalSearch.value = params.get("q");
     if (params.has("title")) els.titleFilter.value = params.get("title");
@@ -609,9 +620,16 @@
       updateSubfieldBtnLabel();
     }
 
-    if (params.has("journals")) {
-      const names = params.get("journals").split(",");
-      selectedJournals = new Set(names.filter((n) => allJournals.includes(n)));
+    if (params.has("j") || params.has("omit") || params.has("journals")) {
+      const omit = params.has("omit");
+      const ids = new Set(params.getAll(omit ? "omit" : "j"));
+      if (ids.size) {
+        const matches = allJournals.filter(n => ids.has(journalIds.get(n)));
+        selectedJournals = new Set(matches.length !== ids.size || (omit && params.has("j")) ? []
+          : omit ? allJournals.filter(n => !ids.has(journalIds.get(n))) : matches);
+      } else {
+        selectedJournals = new Set(legacyJournals(params.get("journals")));
+      }
       syncCheckboxes();
       updateJournalBtnLabel();
     }
@@ -628,6 +646,8 @@
       if (parts[1]) els.yearTo.value = parts[1];
     }
 
+    if (params.has("year_from")) els.yearFrom.value = params.get("year_from");
+    if (params.has("year_to")) els.yearTo.value = params.get("year_to");
     if (params.has("access")) els.accessFilter.value = params.get("access");
     if (params.has("type")) {
       const tp = params.get("type");
@@ -637,7 +657,7 @@
 
     if (params.has("sort")) {
       const sp = params.get("sort").split("-");
-      if (sp.length === 2) {
+      if (sp.length === 2 && ["date","relevance","added","author","reviewer","title","journal"].includes(sp[0]) && ["asc","desc"].includes(sp[1])) {
         state.sortKey = sp[0];
         state.sortDir = sp[1];
         sortChosen = true;
@@ -645,10 +665,10 @@
     }
 
     if (params.has("page")) {
-      state.page = parseInt(params.get("page"), 10) || 1;
+      state.page = Math.max(1, parseInt(params.get("page"), 10) || 1);
     }
 
-    if (params.has("per_page")) {
+    if (["25", "50", "100"].includes(params.get("per_page"))) {
       state.perPage = parseInt(params.get("per_page"), 10) || 25;
       els.perPageSelect.value = state.perPage;
     }
@@ -673,7 +693,7 @@
       els.shareBtn.style.display = "";
     } else {
       els.filterIndicator.textContent = "";
-      els.shareBtn.style.display = "none";
+      els.shareBtn.style.display = sortChosen || state.page > 1 || state.perPage !== 25 ? "" : "none";
     }
   }
 
@@ -717,6 +737,8 @@
       html += "<td>";
       if (r.link) {
         html += '<a class="title-link" href="' + esc(r.link) + '" target="_blank" rel="noopener">' + esc(r.title) + "</a>";
+      } else if (r.work_slug) {
+        html += '<a class="title-link" href="/book/' + encodeURIComponent(r.work_slug) + '">' + esc(r.title) + '</a>';
       } else {
         html += esc(r.title);
       }
@@ -729,7 +751,7 @@
       html += "<td>" + nameLink("author", r.author) + "</td>";
       html += "<td>" + nameLink("reviewer", r.reviewer) + "</td>";
       html += "<td>" + nameLink("journal", r.journal) + "</td>";
-      html += '<td class="date">' + esc(r.date) + "</td>";
+      html += '<td class="date">' + esc(r.date_label) + "</td>";
       html += "</tr>";
       if (expanded) {
         html += '<tr class="detail-row"><td colspan="5"><div class="detail-content">';
@@ -755,8 +777,9 @@
             : (r.type === "symposium" ? "Read Contribution" : "Read Review");
           html += '<a class="read-link" href="' + esc(r.link) + '" target="_blank" rel="noopener">' + readLabel + ' &rarr;</a> ';
         }
-        if (r.title) html += '<a class="read-link find-book-link" tabindex="0" role="link" data-title="' + esc(r.title) + '">Other reviews of this book &rarr;</a> ';
-        if (r.title) html += '<a class="read-link follow-link" tabindex="0" role="link" data-title="' + esc(r.title) + '" data-author="' + esc(r.author || '') + '">&#128276; Alert me about new reviews</a>';
+        if (r.work_slug) html += '<a class="read-link" href="/book/' + encodeURIComponent(r.work_slug) + '">Book details &amp; reviews &rarr;</a> ';
+        else if (r.title) html += '<a class="read-link find-book-link" tabindex="0" role="link" data-title="' + esc(r.title) + '">Search by title &rarr;</a> ';
+        if (r.title) html += '<a class="read-link follow-link" data-slug="' + esc(r.work_slug) + '" tabindex="0" role="link" data-title="' + esc(r.title) + '" data-author="' + esc(r.author || '') + '">&#128276; Alert me about new reviews</a>';
         if (r.type === "symposium" && r.peers && r.peers.length > 0) {
           html += '<div class="symposium-peers"><strong>Other contributions:</strong><ul>';
           r.peers.forEach(function(p) {
@@ -775,7 +798,7 @@
     els.tbody.querySelectorAll(".review-row").forEach((tr) => {
       tr.addEventListener("click", (e) => {
         // Don't expand when clicking external links or name-links
-        if (e.target.closest(".title-link") || e.target.closest(".name-link")) return;
+        if (e.target.closest("a")) return;
         const id = parseInt(tr.dataset.id, 10);
         const opening = state.expandedId !== id;
         state.expandedId = opening ? id : null;
@@ -824,7 +847,8 @@
         const openedAt = Date.now();
         const div = document.createElement("div");
         div.className = "follow-form";
-        let opts = '<label><input type="radio" name="ftype" value="book" checked> New reviews of <em>' + esc(title) + "</em></label>";
+        let opts = '<label><input type="radio" name="ftype" value="book" checked> New reviews of <em>' + esc(title) + "</em>" +
+          (a.dataset.slug ? (author ? " by " + esc(author) : "") : " (title match only)") + "</label>";
         if (author) opts += '<label><input type="radio" name="ftype" value="author"> Any new review of a book by ' + esc(author) + "</label>";
         div.innerHTML =
           '<p class="follow-blurb">Get an email when we index new reviews. ' +
@@ -846,6 +870,7 @@
           if (!email) { msg.textContent = "Please enter your email address."; msg.style.display = "block"; return; }
           const fd = new FormData();
           fd.append("email", email); fd.append("type", ftype); fd.append("value", value);
+          if (ftype === "book" && a.dataset.slug) fd.append("book_slug", a.dataset.slug);
           const hp = div.querySelector(".hp");
           fd.append("website", hp ? hp.value : "");
           fd.append("ts", String(openedAt));
@@ -948,6 +973,15 @@
 
   /* ---------- Clear ---------- */
   function clearFilters() {
+    clearTimeout(timer);
+    clearTimeout(checkboxTimer);
+    editing = false;
+    state.perPage = 25;
+    els.perPageSelect.value = "25";
+    if (els.journalFilter) {
+      els.journalFilter.value = "";
+      els.journalList.querySelectorAll(".journal-option").forEach(label => { label.style.display = ""; });
+    }
     els.globalSearch.value = "";
     els.titleFilter.value = "";
     els.authorFilter.value = "";

@@ -11,6 +11,7 @@ one book on the page of another, which is a correctness bug. Title variants of
 the same book are handled by reconcile_titles.py, which is human-reviewed.
 """
 from contextlib import closing
+import hashlib
 import os
 import re
 import sqlite3
@@ -58,22 +59,13 @@ def book_key(title, author_last):
     """Stable identity for a book. Empty title -> None (never grouped)."""
     # "&" is "and": "Violence, Domination, & the Ethics..." and "...and the
     # Ethics..." are one book (154 such pairs were split, 2026-10-25).
-    t = re.sub(r"[^a-z0-9]+", " ", _fold(title).lower().replace("&", " and ")).strip()
-    a = re.sub(r"[^a-z0-9]+", " ", _fold(author_last or "").lower()).strip()
-    if not t:
-        return None
-    a = a.split()[-1] if a else ""
-    return f"{t[:120]}|{a}"
-
-
-def _key_before_ampersand(title, author_last):
-    """book_key as it was before 2026-10-25, to find the slugs stored under it."""
-    t = re.sub(r"[^a-z0-9]+", " ", _fold(title).lower()).strip()
-    a = re.sub(r"[^a-z0-9]+", " ", _fold(author_last or "").lower()).strip()
-    if not t:
-        return None
-    a = a.split()[-1] if a else ""
-    return f"{t[:120]}|{a}"
+    t = db.book_words((title or "").replace("&", " and "))
+    # Last word of the surname only: journals give the same author as "de Sousa"
+    # and "Sousa", "Ansell Pearson" and "Pearson", or put the whole name in this
+    # field. Comparing whole surnames split 453 books and separated no two that
+    # really differ (checked 2026-12-22).
+    a = db.book_words(author_last).split()
+    return f"{t}|{a[-1] if a else ''}" if t else None
 
 
 def make_slug(title, author_last, taken):
@@ -90,9 +82,11 @@ def make_slug(title, author_last, taken):
         kept += 1
     base = "-".join(out).strip("-")[:80].strip("-")
     surname = re.sub(r"[^a-z0-9]+", "", _fold(author_last or "").lower())
+    if not base:
+        key = book_key(title, author_last) or ""
+        base = "work-" + hashlib.blake2s(key.encode(), digest_size=8).hexdigest()
     if surname:
         base = f"{base}-{surname}"[:96].strip("-")
-    base = base or "untitled"
     slug, n = base, 2
     while slug in taken:
         slug = f"{base}-{n}"
@@ -120,11 +114,33 @@ def rebuild(verbose=False, *, snapshot=None):
     return stats
 
 
+def _correct_rawls(conn):
+    # Angner's CV lists "Revisiting Rawls" as part of the article title.
+    # Keep the source reading and the decision about inclusion in the review queue.
+    for row in conn.execute("""
+            SELECT id FROM reviews WHERE doi = '10.1111/j.1755-2567.2004.tb00977.x'
+            AND book_title = 'A Theory of Justice' AND book_author_first_name = 'Revisiting'
+            AND book_author_last_name = 'Rawls'
+            AND NOT EXISTS (SELECT 1 FROM review_holds WHERE review_id = reviews.id)"""):
+        conn.execute("INSERT INTO review_holds(review_id, note, suggest, fix) VALUES (?,?,?,?)",
+                     (row["id"], 'Original book author: Revisiting Rawls. Corrected to John Rawls. '
+                      'Angner article title includes “Revisiting Rawls”. Is this a book review?',
+                      '', ''))
+        conn.execute("UPDATE reviews SET book_author_first_name = 'John' WHERE id=?", (row["id"],))
+
+
 def _rebuild(conn, verbose):
+    _correct_rawls(conn)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_added_id ON reviews(created_at DESC, id DESC)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_books_author ON books("
+                 "lower(author_last), lower(rtrim(trim(author_first),'.')), review_count DESC, title)")
 
     # Keep slugs stable across rebuilds — a changing URL loses its ranking.
     existing = {r["book_key"]: r["slug"] for r in conn.execute("SELECT book_key, slug FROM books")}
-    taken = set(existing.values())
+    aliases = dict(conn.execute("SELECT old_slug, new_slug FROM book_slug_redirects"))
+    taken = set(existing.values()) | set(aliases)
+    # For a split, prefer a surviving exact key, then the largest subgroup.
+    owners = {}
 
     # "Author"/"Editor" in the author field are parse residue, not people; a
     # book page for them would be nonsense.
@@ -146,7 +162,7 @@ def _rebuild(conn, verbose):
             continue
         g = groups.get(key)
         year = (r["d"] or "")[:4]
-        old_key = _key_before_ampersand(r["t"], r["l"])
+        old_key = r["book_key"]
         if g is None:
             g = groups[key] = {"title": r["t"], "f": r["f"] or "", "l": r["l"] or "",
                                "n": 1, "lo": year, "hi": year, "old": {}}
@@ -161,12 +177,17 @@ def _rebuild(conn, verbose):
                 g["lo"] = min(g["lo"] or year, year)
                 g["hi"] = max(g["hi"] or year, year)
 
+    for key, group in groups.items():
+        for old, count in group["old"].items():
+            if old in existing:
+                owners[old] = max(owners.get(old, (False, 0, "")), (old == key, count, key))
+
     rows, redirects = [], []
     for key, g in groups.items():
         # Slugs stored under this key or under keys that now merge into it;
         # the best-reviewed one survives, the rest redirect to it.
         prior = [existing[k] for k in sorted(g["old"], key=g["old"].get, reverse=True)
-                 if k in existing and k != key]
+                 if k in owners and k not in groups and owners[k][2] == key]
         if key in existing:
             prior.insert(0, existing[key])
         slug = prior[0] if prior else make_slug(g["title"], g["l"], taken)
@@ -178,6 +199,9 @@ def _rebuild(conn, verbose):
     conn.executemany("UPDATE reviews SET book_key = ? WHERE id = ?", updates)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_book_key ON reviews(book_key)")
 
+    # A merged page may itself already be the target of historical links.
+    moved = dict(redirects)
+    redirects.extend((old, moved[target]) for old, target in aliases.items() if target in moved)
     live = {r[1] for r in rows}
     conn.executemany("INSERT OR REPLACE INTO book_slug_redirects VALUES (?, ?)",
                      [(o, n) for o, n in redirects if o not in live])
@@ -192,7 +216,7 @@ def _rebuild(conn, verbose):
         "redirects_added": len(redirects),
         "books": len(rows),
         "multi_review": sum(1 for r in rows if r[5] > 1),
-        "slugs_reused": sum(1 for k in groups if k in existing),
+        "slugs_reused": len(live.intersection(existing.values())),
         "reviews_keyed": sum(g["n"] for g in groups.values()),
     }
     if verbose:

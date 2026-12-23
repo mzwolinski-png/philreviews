@@ -82,12 +82,17 @@
     {% endif %}
 
     {% if also_by %}
-    <h2 class="page-subtitle">Also by {{ book.author_last }}</h2>
+    <h2 class="page-subtitle">Also by {{ byline }}</h2>
     <ul class="plain-list">
         {% for b in also_by %}
         <li><a href="/book/{{ b.slug }}">{{ b.title }}</a> <span class="muted">({{ b.review_count }} review{{ '' if b.review_count == 1 else 's' }})</span></li>
         {% endfor %}
     </ul>
+    {% endif %}
+
+    {% if namesakes %}
+    <h2 class="page-subtitle">Other authors named {{ book.author_last }}</h2>
+    <p>{% for name in namesakes %}<a href="/#author={{ name | url_encode }}">{{ name }}</a>{{ " · " if not loop.last }}{% endfor %}</p>
     {% endif %}
 
     <p class="page-cta"><a href="/search?q={{ book.title | url_encode }}" class="quick-action-btn">Search PhilReviews for this title</a></p>

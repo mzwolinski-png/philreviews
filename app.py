@@ -2,7 +2,7 @@ import json
 import os
 import re
 import secrets
-from datetime import datetime
+from datetime import date, datetime
 import threading
 import time
 from collections import defaultdict, deque
@@ -199,6 +199,29 @@ def citation_text(date, cite):
     return ", ".join(p for p in (text, pages) if p)
 
 
+def publication_date(value):
+    """Return a display label and a valid full date for structured data, if known."""
+    raw = (value or "").strip()
+    if not raw:
+        return "", None
+    today = date.today()
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", raw):
+        try:
+            day = date.fromisoformat(raw)
+        except ValueError:
+            pass
+        else:
+            return (raw + " (future issue)" if day > today else raw), raw
+    if not re.match(r"[0-9]{4}", raw) or raw.startswith("0000"):
+        return "", None
+    year = int(raw[:4])
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}(-00)?", raw) and 1 <= int(raw[5:7]) <= 12:
+        month = date(year, int(raw[5:7]), 1)
+        label = month.strftime("%B ") + raw[:4]
+        return (label + " (future issue)" if month > today else label), None
+    return (raw[:4] + " (future issue)" if year > today.year else raw[:4]), None
+
+
 def normalize(record, cite=None):
     """Convert a DB row dict to the API response format.
 
@@ -236,12 +259,13 @@ def normalize(record, cite=None):
         "reviewer": reviewer,
         "journal": record.get("publication_source", ""),
         "date": record.get("publication_date", ""),
+        "date_label": publication_date(record.get("publication_date"))[0],
         "link": link,
         "link_search": link_search,
         "citation": citation,
         "summary": record.get("review_summary", ""),
-        "access": record.get("access_type", ""),
-        "type": record.get("entry_type", "review") or "review",
+        "access": db.display_access(record.get("access_type")),
+        "type": db.display_type(record.get("entry_type")),
         "symposium_group": record.get("symposium_group", ""),
         "subfield": record.get("subfield_primary") or "",
         "subfield2": record.get("subfield_secondary") or "",
@@ -255,7 +279,7 @@ def normalize_rows(rows):
     return [normalize(r, cites.get(r.get("review_link") or "")) for r in rows]
 
 
-#: A book page is linked from listings, listed in the sitemap and left open to
+#: A book page gets a count badge, is listed in the sitemap and left open to
 #: indexing only when the book has at least this many reviews. Search Console
 #: on 2026-10-11 showed none of 155,000 book pages indexed after three weeks:
 #: nothing linked to them, and four in five were a single review restated.
@@ -265,11 +289,13 @@ BOOK_PAGE_MIN_REVIEWS = 2
 def with_book_links(rows):
     """normalize() a page of rows and attach each row's book page, if it has one."""
     links = db.book_links_for_reviews([r.get("book_key") for r in rows],
-                                      min_reviews=BOOK_PAGE_MIN_REVIEWS)
+                                      min_reviews=1)
     out = []
     for r, item in zip(rows, normalize_rows(rows)):
         slug, n = links.get(r.get("book_key") or "", (None, 0))
-        item["book_slug"], item["book_reviews"] = slug, n
+        item["work_slug"] = slug  # navigation and alerts include singletons
+        item["book_slug"] = slug if n >= BOOK_PAGE_MIN_REVIEWS else None
+        item["book_reviews"] = n
         out.append(item)
     return out
 
@@ -464,7 +490,8 @@ def follow():
     value = (request.form.get("value") or "").strip()
     if not _valid_email(email):
         return jsonify({"error": "Valid email required"}), 400
-    if ftype not in ("book", "author") or not (2 < len(value) < 300):
+    slug = (request.form.get("book_slug") or "").strip() if ftype == "book" else ""
+    if ftype not in ("book", "author") or (not slug and not (2 < len(value) < 300)):
         return jsonify({"error": "Invalid follow request"}), 400
 
     bot = _looks_automated(request.form)
@@ -480,8 +507,20 @@ def follow():
         return jsonify({"error": "Too many requests for this address. Please try again later."}), 429
 
     token = secrets.token_urlsafe(32)
-    status = db.add_follow(email, ftype, value, token)
-    what = f"reviews of “{value}”" if ftype == "book" else f"new reviews of books by {value}"
+    if slug:
+        slug = db.get_book_redirect(slug) or slug
+        result = db.get_book(slug)
+        if not result:
+            return jsonify({"error": "Book unavailable. Please refresh your search."}), 400
+        book = result["book"]
+        author = " ".join(filter(None, (book["author_first"], book["author_last"])))
+        value = book["title"] + (f" by {author}" if author else "")
+        status = db.add_follow(email, ftype, value, token, book_slug=slug)
+        what = f"reviews of {value}"
+    else:
+        status = db.add_follow(email, ftype, value, token)
+        what = (f"reviews of “{value}” (title match only)" if ftype == "book"
+                else f"new reviews of books by {value}")
     if status == "exists":
         return jsonify({"ok": True, "message": f"You're already following {what}."})
     if status == "active":
@@ -536,7 +575,7 @@ def journal_page(name):
     reviews = with_book_links(result["reviews"])
     resp = make_response(render_template(
         "journal.html",
-        journal_name=name,
+        journal_name=name, journal_id=db.journal_id(name),
         reviews=reviews,
         total=result["total"],
         page=result["page"],
@@ -591,20 +630,7 @@ def search_page():
         return redirect("/", code=302)
 
     result = db.search_reviews(q=q, sort="relevance", page=page, per_page=50)
-    slugs = db.slugs_for_reviews([r.get("book_key") for r in result["reviews"]])
-
-    reviews = []
-    for r in result["reviews"]:
-        reviews.append({
-            "title": r.get("book_title") or "",
-            "author": " ".join(x for x in ((r.get("book_author_first_name") or "").strip(),
-                                           (r.get("book_author_last_name") or "").strip()) if x),
-            "reviewer": " ".join(x for x in ((r.get("reviewer_first_name") or "").strip(),
-                                             (r.get("reviewer_last_name") or "").strip()) if x),
-            "journal": r.get("publication_source") or "",
-            "date": (r.get("publication_date") or "")[:10],
-            "slug": slugs.get(r.get("book_key") or ""),
-        })
+    reviews = with_book_links(result["reviews"])
 
     total = result["total"]
     total_pages = max(1, (total + 49) // 50)
@@ -639,8 +665,8 @@ def book_page(slug):
         reviews.append({
             "reviewer": reviewer,
             "journal": r.get("publication_source") or "",
-            "date": (r.get("publication_date") or "")[:10],
-            "access": r.get("access_type") or "",
+            "date": item["date_label"],
+            "access": item["access"],
             # normalize() never hands back a subscription-database link
             "link": item["link"],
             "link_search": item["link_search"],
@@ -657,9 +683,11 @@ def book_page(slug):
     lo, hi = (book.get("first_year") or ""), (book.get("last_year") or "")
     years = lo if lo and lo == hi else (f"{lo}–{hi}" if lo and hi else "")
 
-    also_by = []
+    also_by, namesakes = [], []
     if book.get("author_last"):
-        also_by = db.get_books_by_author(book["author_last"], exclude_slug=slug, limit=8)
+        first, last = book.get("author_first"), book["author_last"]
+        also_by = db.get_books_by_author(first, last, exclude_slug=slug)
+        namesakes = db.other_authors(first, last)
 
     jsonld = {
         "@context": "https://schema.org",
@@ -679,8 +707,9 @@ def book_page(slug):
         }
         if r["reviewer"]:
             node["author"] = {"@type": "Person", "name": r["reviewer"]}
-        if r["date"]:
-            node["datePublished"] = r["date"]
+        _, iso = publication_date(raw.get("publication_date"))
+        if iso:
+            node["datePublished"] = iso
         if r["link"] and not r["link_search"]:
             node["url"] = r["link"]
         graph.append(node)
@@ -691,7 +720,7 @@ def book_page(slug):
         "book.html", book=book, reviews=reviews, byline=byline,
         review_count_text=review_count_text, years=years,
         subfields=[(c, SUBFIELD_NAMES[c]) for c in seen_subfields],
-        also_by=also_by, jsonld=json.dumps(jsonld, ensure_ascii=False),
+        also_by=also_by, namesakes=namesakes, jsonld=json.dumps(jsonld, ensure_ascii=False),
         indexable=len(reviews) >= BOOK_PAGE_MIN_REVIEWS,
         BASE_URL=BASE_URL)
 
@@ -801,7 +830,7 @@ _API_RATE_LIMIT = 120
 _API_RATE_WINDOW = 60
 
 
-@app.route("/api/reviews")
+@app.route("/api/reviews", methods=["GET", "POST"])
 def api_reviews():
     if not _rate_limiter.allow(f"api:{_client_ip()}", _API_RATE_LIMIT, _API_RATE_WINDOW):
         resp = jsonify({"error": "Too many requests. Please slow down."})
@@ -809,40 +838,57 @@ def api_reviews():
         resp.headers["Retry-After"] = str(_API_RATE_WINDOW)
         return resp
 
-    q = request.args.get("q", "").strip() or None
-    title = request.args.get("title", "").strip() or None
-    author = request.args.get("author", "").strip() or None
-    reviewer = request.args.get("reviewer", "").strip() or None
+    # Large selections use a form body to respect the HTTP request-line limit.
+    args = request.form if request.method == "POST" else request.args
+    q = args.get("q", "").strip() or None
+    title = args.get("title", "").strip() or None
+    author = args.get("author", "").strip() or None
+    reviewer = args.get("reviewer", "").strip() or None
 
-    journals_str = request.args.get("journals", "").strip()
-    journals = [j for j in journals_str.split(",") if j] if journals_str else None
+    journals = None
+    exclude = "omit" in args
+    if "j" in args or exclude or "journals" in args:
+        sources = db.get_metadata()["journals"]
+        names = {j["id"]: j["name"] for j in sources}
+        if "j" in args or exclude:
+            ids = list(dict.fromkeys(args.getlist("omit" if exclude else "j")))
+            if exclude and "j" in args:
+                return jsonify(error="Conflicting journal filters"), 400
+            journals = [names[i] for i in ids if i in names]
+            if len(journals) != len(ids):
+                journals, exclude = [], False
+        else:
+            journals = db.legacy_journals(args.get("journals", "").strip(), set(names.values()))
 
-    subfield_str = request.args.get("subfield", "").strip()
+    subfield_str = args.get("subfield", "").strip()
     subfields = [s for s in subfield_str.split(",") if s] if subfield_str else None
 
-    language_str = request.args.get("language", "").strip()
+    language_str = args.get("language", "").strip()
     languages = [x for x in language_str.split(",") if x] if language_str else None
 
-    year_from = request.args.get("year_from", type=int)
-    year_to = request.args.get("year_to", type=int)
+    year_from = args.get("year_from", type=int)
+    year_to = args.get("year_to", type=int)
     if year_from is not None:
         year_from = max(1800, min(year_from, 2100))
     if year_to is not None:
         year_to = max(1800, min(year_to, 2100))
-    access = request.args.get("access", "").strip() or None
-    entry_type = request.args.get("type", "").strip() or None
+    access = args.get("access", "").strip() or None
+    entry_type = args.get("type", "").strip() or None
 
-    sort = request.args.get("sort", "date")
-    if sort not in ("relevance", "date", "title", "author", "reviewer", "journal"):
+    sort = args.get("sort", "date")
+    if sort not in ("relevance", "added", "date", "title", "author", "reviewer", "journal"):
         sort = "date"
-    sort_dir = request.args.get("sort_dir", "desc")
+    sort_dir = args.get("sort_dir", "desc")
     if sort_dir not in ("asc", "desc"):
         sort_dir = "desc"
-    page = max(1, request.args.get("page", 1, type=int))
-    per_page = max(1, min(request.args.get("per_page", 25, type=int), 250))
+    page = max(1, args.get("page", 1, type=int))
+    per_page = max(1, min(args.get("per_page", 25, type=int), 250))
+
+    if journals == [] or subfield_str == "-" or language_str == "-" or entry_type == "-":
+        return jsonify(reviews=[], total=0, page=1, per_page=per_page, total_pages=1)
 
     result = db.search_reviews(
-        q=q, title=title, author=author, reviewer=reviewer,
+        exclude_journals=exclude, q=q, title=title, author=author, reviewer=reviewer,
         journals=journals, subfields=subfields,
         year_from=year_from, year_to=year_to,
         access=access, entry_type=entry_type, languages=languages,
@@ -851,16 +897,14 @@ def api_reviews():
 
     reviews = with_book_links(result["reviews"])
 
-    sym_groups = {}
+    groups = {r["symposium_group"] for r in reviews
+              if r["type"] == "symposium" and r["symposium_group"]}
+    contributions = {g: normalize_rows(rows)
+                     for g, rows in db.get_symposium_peers_batch(groups).items()}
     for rev in reviews:
-        if rev["type"] == "symposium" and rev["symposium_group"]:
-            sym_groups[rev["symposium_group"]] = rev["id"]
-    if sym_groups:
-        all_peers = db.get_symposium_peers_batch(sym_groups)
-        for rev in reviews:
-            grp = rev.get("symposium_group")
-            if grp and grp in all_peers:
-                rev["peers"] = normalize_rows(all_peers[grp])
+        group = rev["symposium_group"]
+        if rev["type"] == "symposium" and group in contributions:
+            rev["peers"] = [p for p in contributions[group] if p["id"] != rev["id"]]
 
     resp = jsonify({
         "reviews": reviews,
