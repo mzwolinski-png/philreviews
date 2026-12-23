@@ -89,7 +89,7 @@ class BookPage(unittest.TestCase):
         data = db.get_book(slug)
         html = self.c.get(f"/book/{slug}").get_data(as_text=True)
         self.assertEqual(len(data["reviews"]), data["book"]["review_count"])
-        self.assertEqual(html.count("<tr>") - 1, data["book"]["review_count"])
+        self.assertEqual(html.count("<tr data-access="), data["book"]["review_count"])
 
     def test_unknown_slug_is_404(self):
         self.assertEqual(self.c.get("/book/no-such-book-at-all").status_code, 404)

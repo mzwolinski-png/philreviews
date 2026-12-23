@@ -18,7 +18,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='reading3') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='symposia3') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
     <script type="application/ld+json">{{ jsonld | safe }}</script>
 </head>
@@ -34,6 +34,28 @@
         {% if byline %}by {{ byline }} &middot; {% endif %}{{ review_count_text }}{% if years %} &middot; {{ years }}{% endif %}
     </p>
 
+    <div class="book-actions">
+        <button type="button" id="book-alert" hidden data-slug="{{ book.slug }}" data-title="{{ book.title }}" data-author="{{ byline }}" aria-expanded="false">&#128276; Alert me about new reviews</button>
+        {% if open_count %}
+        <label id="open-only" hidden><input type="checkbox"> Show known open-access reviews ({{ open_count }})</label>
+        {% endif %}
+        <a href="mailto:mzwolinski@sandiego.edu?subject={{ ('PhilReviews correction: ' ~ book.title) | url_encode }}&amp;body={{ (BASE_URL ~ '/book/' ~ book.slug) | url_encode }}%0A%0A">Report a correction or missing review</a>
+        <div id="alert-holder"></div>
+    </div>
+
+    {% macro row(r, contribution=false) %}
+                <tr data-access="{{ r.access }}">
+                    <td><span class="mobile-only">{{ '' if contribution else 'Reviewed by ' }}</span>{% if r.link %}<a href="{{ r.link }}" rel="nofollow">{{ r.reviewer or r.role or "Review" }}</a>{% else %}{{ r.reviewer or r.role or "—" }}{% endif %}{% if r.role and r.reviewer %} <span class="role">{{ r.role }}</span>{% endif %}
+                    {%- if contribution and r.title %}<span class="contribution">{{ r.title }}</span>{% endif %}</td>
+                    {% if not contribution %}<td><a href="/journal/{{ r.journal | url_encode }}">{{ r.journal }}</a>{% if r.citation %}<span class="cite">, {{ r.citation }}</span>{% endif %}</td>
+                    <td class="date">{{ r.date }}</td>{% endif %}
+                    <td>{{ r.access or "Access unknown" }}</td>
+                </tr>
+    {% endmacro %}
+
+    {% if reviews %}
+    <section class="book-section">
+    {% if symposia %}<h2 class="page-subtitle">Reviews ({{ reviews | length }})</h2>{% endif %}
     <div class="table-wrap">
         <table class="seo-table review-table book-reviews">
             <thead>
@@ -45,17 +67,27 @@
                 </tr>
             </thead>
             <tbody>
-                {% for r in reviews %}
-                <tr>
-                    <td><span class="mobile-only">Reviewed by </span>{% if r.link %}<a href="{{ r.link }}" rel="nofollow">{{ r.reviewer or "Review" }}</a>{% else %}{{ r.reviewer or "—" }}{% endif %}</td>
-                    <td><a href="/journal/{{ r.journal | url_encode }}">{{ r.journal }}</a>{% if r.citation %}<span class="cite">, {{ r.citation }}</span>{% endif %}</td>
-                    <td class="date">{{ r.date }}</td>
-                    <td>{{ r.access or "Access unknown" }}</td>
-                </tr>
-                {% endfor %}
+                {% for r in reviews %}{{ row(r) }}{% endfor %}
             </tbody>
         </table>
     </div>
+    </section>
+    {% endif %}
+
+    {% for s in symposia %}
+    <section class="book-section symposium" id="{{ s.anchor }}">
+    <h2 class="page-subtitle">Symposium in <a href="/journal/{{ s.journal | url_encode }}"><em>{{ s.journal }}</em></a>{% if s.date %}, {{ s.date }}{% endif %} <a class="anchor" href="#{{ s.anchor }}" aria-label="Link to this symposium">#</a></h2>
+    <p class="muted">{{ s.entries | length }} contributions</p>
+    <div class="table-wrap">
+        <table class="seo-table review-table book-reviews">
+            <thead><tr><th scope="col">Contribution</th><th scope="col">Access</th></tr></thead>
+            <tbody>
+                {% for r in s.entries %}{{ row(r, true) }}{% endfor %}
+            </tbody>
+        </table>
+    </div>
+    </section>
+    {% endfor %}
 
     {% if subfields %}
     <p class="page-cta">
@@ -83,5 +115,30 @@
 {% include 'footer.html' %}
 
 {% include 'theme_toggle.html' %}
+<script src="{{ url_for('static', filename='follow.js', v='symposia3') }}"></script>
+<script>
+(function () {
+    var button = document.getElementById("book-alert");
+    button.hidden = false;
+    button.addEventListener("click", function () {
+        var open = window.toggleFollowForm(document.getElementById("alert-holder"), button.dataset);
+        button.setAttribute("aria-expanded", String(open));
+    });
+    var only = document.getElementById("open-only");
+    if (!only) return;
+    only.hidden = false;
+    only.querySelector("input").addEventListener("change", function () {
+        var on = this.checked;
+        document.querySelectorAll(".book-section").forEach(function (section) {
+            var shown = 0;
+            section.querySelectorAll("tbody tr").forEach(function (row) {
+                row.hidden = on && row.dataset.access !== "Open";
+                if (!row.hidden) shown += 1;
+            });
+            section.hidden = !shown;
+        });
+    });
+})();
+</script>
 </body>
 </html>

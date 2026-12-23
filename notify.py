@@ -104,25 +104,61 @@ def send_follow_verification_email(email: str, token: str, what: str):
     return send_email(subject, body, to=email, from_addr=FROM_PUBLIC)
 
 
+def _alert_heading(unit):
+    if not unit[0].get("group"):
+        return "New review of "
+    if unit[0].get("continues"):
+        return "New in the symposium on "
+    return "New symposium on "
+
+
+def _symposium_url(r):
+    from db import symposium_anchor
+    if not r.get("book_slug"):
+        return r.get("link") or BASE_URL
+    return f"{BASE_URL}/book/{r['book_slug']}#{symposium_anchor(r['group'])}"
+
+
+def _contribution(r):
+    """'Sarah McGrath, "Comments on Pragmatist Quietism"' or 'Andrew Sepielli (Précis)'."""
+    text = r.get("reviewer") or r.get("role") or "Contribution"
+    if r.get("contribution"):
+        text += f", “{r['contribution']}”"
+    if r.get("role") and r.get("reviewer"):
+        text += f" ({r['role']})"
+    return text
+
+
 def send_follow_alert(email: str, matches: list):
     """Alert one follower about this week's matching reviews.
 
     matches: list of dicts with keys follow_value, follow_type, token, and
     reviews (list of dicts: book_title, book_author, reviewer, journal, link).
     """
-    n = sum(len(m["reviews"]) for m in matches)
-    if n == 1:
-        r = matches[0]["reviews"][0]
-        subject = "New review of " + " ".join((r.get("book_title") or "").split())
-    else:
-        subject = f"{n} new reviews of books you follow"
-    lines = ["New reviews matching your PhilReviews alerts:", ""]
+    # A symposium is one piece of news, however many contributions it has.
+    units = []
     for m in matches:
+        groups = {}
         for r in m["reviews"]:
-            entry = f"• {r['book_title']}"
-            if r.get("book_author"):
-                entry += f" by {r['book_author']}"
-            lines.append(entry)
+            if not r.get("group"):
+                units.append([r])
+            elif r["group"] in groups:
+                groups[r["group"]].append(r)
+            else:
+                groups[r["group"]] = [r]
+                units.append(groups[r["group"]])
+    n = len(units)
+    if n == 1:
+        r = units[0][0]
+        subject = _alert_heading(units[0]) + " ".join((r.get("book_title") or "").split())
+    else:
+        subject = f"{n} new reviews{' and symposia' if any(u[0].get('group') for u in units) else ''} of books you follow"
+    lines = ["New reviews matching your PhilReviews alerts:", ""]
+    for unit in units:
+        r = unit[0]
+        entry = r["book_title"] + (f" by {r['book_author']}" if r.get("book_author") else "")
+        if not r.get("group"):
+            lines.append(f"• {entry}")
             detail = "   reviewed"
             if r.get("reviewer"):
                 detail += f" by {r['reviewer']}"
@@ -131,7 +167,14 @@ def send_follow_alert(email: str, matches: list):
             lines.append(detail)
             if r.get("link"):
                 lines.append(f"   {r['link']}")
-            lines.append("")
+        else:
+            lines.append(f"• {_alert_heading(unit)}{entry}")
+            lines.append(f"   {r.get('journal', '')}: {_symposium_url(r)}")
+            for c in unit:
+                lines.append(f"   - {_contribution(c)}")
+                if c.get("link"):
+                    lines.append(f"     {c['link']}")
+        lines.append("")
     lines.append("—")
     for m in matches:
         what = (f"“{m['follow_value']}”" if m["follow_type"] == "book"
@@ -143,22 +186,30 @@ def send_follow_alert(email: str, matches: list):
     _e = lambda s: _html.escape(str(s or ""))
     navy, rule, grey = "#1a3a5c", "#d7e1ea", "#4a5a68"
     items = []
-    for m in matches:
-        for r in m["reviews"]:
-            link = _e(r.get("link", ""))
-            t = (f'<a href="{link}" style="color:{navy};text-decoration:none;'
-                 f'border-bottom:1px solid {rule};">{_e(r["book_title"])}</a>'
-                 if link else _e(r["book_title"]))
-            by = f' <span style="color:{grey};">by {_e(r["book_author"])}</span>' \
-                 if r.get("book_author") else ""
+    for unit in units:
+        r = unit[0]
+        link = _e(_symposium_url(r) if r.get("group") else r.get("link", ""))
+        t = (f'<a href="{link}" style="color:{navy};text-decoration:none;'
+             f'border-bottom:1px solid {rule};">{_e(r["book_title"])}</a>'
+             if link else _e(r["book_title"]))
+        by = f' <span style="color:{grey};">by {_e(r["book_author"])}</span>' \
+             if r.get("book_author") else ""
+        small = f'font-family:Helvetica,Arial,sans-serif;font-size:12.5px;color:{grey};'
+        if r.get("group"):
+            head = f'<div style="{small}">{_e(_alert_heading(unit).strip())}</div>'
+            det = _e(r.get("journal", "")) + "".join(
+                '<div style="margin:5px 0 0 12px;">' + (
+                    f'<a href="{_e(c["link"])}" style="color:{navy};">{_e(_contribution(c))}</a>'
+                    if c.get("link") else _e(_contribution(c))) + "</div>" for c in unit)
+        else:
+            head = ""
             det = " · ".join(filter(None, [
                 f"Reviewed by {_e(r['reviewer'])}" if r.get("reviewer") else "",
                 _e(r.get("journal", ""))]))
-            items.append(
-                f'<div style="margin:0 0 14px;"><div style="font-size:15.5px;'
-                f'line-height:1.45;">{t}{by}</div>'
-                f'<div style="font-family:Helvetica,Arial,sans-serif;font-size:12.5px;'
-                f'color:{grey};margin-top:2px;">{det}</div></div>')
+        items.append(
+            f'<div style="margin:0 0 14px;">{head}<div style="font-size:15.5px;'
+            f'line-height:1.45;">{t}{by}</div>'
+            f'<div style="{small}margin-top:2px;">{det}</div></div>')
     unfollows = " &nbsp;&middot;&nbsp; ".join(
         f'<a href="{BASE_URL}/unfollow?token={_e(m["token"])}" style="color:{grey};">'
         f'Stop alerts for {_e(m["follow_value"])}</a>' for m in matches)

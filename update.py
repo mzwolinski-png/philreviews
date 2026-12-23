@@ -828,6 +828,13 @@ def _run_update():
         except Exception:
             log.exception("Initials expansion failed")
 
+        # What each new symposium contribution is itself called.
+        try:
+            import contribution_titles
+            log.info("Contribution titles: %d checked, %d recorded" % contribution_titles.fill())
+        except Exception:
+            log.exception("Contribution titles failed")
+
         # Tier 1 filter: drop popular/fringe-source reviews of books we don't
         # have evidence are philosophy (no other DB review by the same author
         # of a book sharing 2+ significant title words).

@@ -12,6 +12,7 @@ Matching (uses db.norm_follow_value — diacritic-stripped lowercase alnum):
   of the normalized "first last" author string (so joined multi-author
   strings like "Stephen Macedo and Frances Lee" match a "Frances Lee" follow).
 - book follow: match the chosen slug after resolving redirects.
+- contributions to a book symposium count too, and arrive as one item.
 - legacy and explicit title-only alerts: normalized titles must match exactly, or one must extend the
   other at a word boundary (handles subtitle-present/absent variants).
 """
@@ -79,7 +80,12 @@ def match_follows(follows, reviews, redirects=None):
                     "https://philreviews.org")
                 hits.append({
                     "id": r.get("id"),
-                    "book_title": r.get("book_title", ""),
+                    "group": (r.get("symposium_group") or "") if r.get("entry_type") == "symposium" else "",
+                    "continues": bool(r.get("symposium_continues")),
+                    "book_slug": r.get("book_slug") or "",
+                    "role": db.split_symposium_label(r.get("book_title"))[1],
+                    "contribution": r.get("contribution_title") or "",
+                    "book_title": db.split_symposium_label(r.get("book_title"))[0],
                     "book_author": author,
                     "reviewer": " ".join(filter(None, [r.get("reviewer_first_name"),
                                                        r.get("reviewer_last_name")])),
@@ -119,7 +125,14 @@ def send_follow_alerts(since_utc=None, dry_run=False):
                 raise RuntimeError("Run the updated weekly job to initialize follow delivery")
             batch.advance(0)
         rows = delivery.additions(conn, batch.lower, since_utc)
-        reviews = [r for r in rows if r.get("entry_type") != "symposium"]
+        reviews = rows
+        # Later contributions to a symposium are announced as such.
+        first = min((r["id"] for r in rows), default=0)
+        known = {g: conn.execute("SELECT 1 FROM reviews WHERE symposium_group=? AND id<? LIMIT 1",
+                                 (g, first)).fetchone() is not None
+                 for g in {r.get("symposium_group") for r in rows} if g}
+        for r in rows:
+            r["symposium_continues"] = known.get(r.get("symposium_group"), False)
         redirects = dict(conn.execute("SELECT old_slug,new_slug FROM book_slug_redirects"))
         follows = _get_follows_from_fly() if reviews else []
         if follows is None:

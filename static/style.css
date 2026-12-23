@@ -1603,3 +1603,26 @@ th[data-sort] button { color: inherit; text-align: left; font: inherit; width: 1
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+/* Book pages: actions, and symposia listed apart from reviews */
+.book-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.4rem; margin: 0 0 1rem; font-size: 0.9rem; }
+.book-actions button#book-alert { background: var(--brand); color: var(--surface); border: 0; border-radius: 3px; padding: 0.5rem 0.9rem; font: 600 0.9rem var(--ui); cursor: pointer; }
+.book-actions button#book-alert:hover { background: var(--brand-hover); }
+.book-actions > a { color: var(--brand); }
+.book-actions > label { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
+.book-actions [hidden], .review-table tr[hidden], .book-section[hidden] { display: none; }
+#alert-holder { flex-basis: 100%; }
+#alert-holder:empty { display: none; }
+.book-section { margin-bottom: 1.75rem; }
+.symposium { scroll-margin-top: 0.75rem; }
+.page-subtitle { font: 600 1.3rem/1.35 var(--serif); color: var(--accent); margin: 1.5rem 0 0.6rem; }
+.symposium .page-subtitle { margin-bottom: 0.15rem; }
+.symposium .page-subtitle a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.16em; }
+.symposium .page-subtitle .anchor { color: var(--ink-4); text-decoration: none; font-weight: 400; }
+.symposium p.muted { margin: 0 0 0.6rem; color: var(--ink-4); font-size: 0.9rem; }
+.symposium td:last-child, .symposium th:last-child { width: 9rem; }
+.contribution { display: block; font: italic 1rem/1.45 var(--serif); color: var(--ink-3); }
+.role { margin-left: 0.35rem; font: 600 0.75rem var(--ui); color: var(--ink-3); border: 1px solid var(--line-strong); border-radius: 3px; padding: 0.08rem 0.35rem; white-space: nowrap; }
+@media (max-width: 768px) {
+  .symposium td:last-child { width: auto; }
+}

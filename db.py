@@ -276,6 +276,9 @@ def _migrate(conn):
         conn.execute("ALTER TABLE reviews ADD COLUMN entry_type TEXT DEFAULT 'review'")
     if 'symposium_group' not in existing_cols:
         conn.execute("ALTER TABLE reviews ADD COLUMN symposium_group TEXT")
+    if 'contribution_title' not in existing_cols:
+        # Filled by scripts/contribution_titles.py
+        conn.execute("ALTER TABLE reviews ADD COLUMN contribution_title TEXT")
     if 'subfield_primary' not in existing_cols:
         conn.execute("ALTER TABLE reviews ADD COLUMN subfield_primary TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_subfield ON reviews(subfield_primary)")
@@ -762,6 +765,27 @@ def invalidate_caches():
     _query_cache.clear()
     # Every thread reopens its read connection on next use, to see new data
     _read_generation += 1
+
+
+# The part a contribution plays in a book symposium, kept at the end of its title.
+# Only these exact labels: other bracketed text belongs to the book's own title
+# ("Bioethics [with Commentaries]", a translated title).
+_SYMPOSIUM_LABEL = re.compile(
+    r"\s*\[(Pr[ée]cis|Author['’]s Reply(?: to [^\[\]]+)?|Reviewer['’]s Rejoinder"
+    r"|(?:Symposium )?Introduction|Symposium)\]\s*$")
+
+
+def split_symposium_label(title):
+    """("Good as Usual [Précis]") -> ("Good as Usual", "Précis")."""
+    title = title or ""
+    m = _SYMPOSIUM_LABEL.search(title)
+    return (title[:m.start()], m.group(1)) if m and m.start() else (title, "")
+
+
+def symposium_anchor(group):
+    """Fixed address of one symposium on its book's page."""
+    folded = unicodedata.normalize("NFKD", group or "").encode("ascii", "ignore").decode().lower()
+    return "symposium-" + re.sub(r"[^a-z0-9]+", "-", folded).strip("-")
 
 
 def book_words(text):

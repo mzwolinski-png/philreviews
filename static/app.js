@@ -889,12 +889,15 @@
         }
         if (r.work_slug) html += '<a class="read-link" href="/book/' + encodeURIComponent(r.work_slug) + '">Book details &amp; reviews &rarr;</a> ';
         else if (r.title) html += '<a class="read-link find-book-link" tabindex="0" role="link" data-title="' + esc(r.title) + '">Search by title &rarr;</a> ';
-        if (r.title) html += '<a class="read-link follow-link" data-slug="' + esc(r.work_slug) + '" tabindex="0" role="link" data-title="' + esc(r.title) + '" data-author="' + esc(r.author || '') + '">&#128276; Alert me about new reviews</a>';
+        if (r.title) html += '<a class="read-link follow-link" data-slug="' + esc(r.work_slug) + '" tabindex="0" role="link" data-title="' + esc(r.work_title || r.title) + '" data-author="' + esc(r.author || '') + '">&#128276; Alert me about new reviews</a>';
         if (r.type === "symposium" && r.peers && r.peers.length > 0) {
           html += '<div class="symposium-peers"><strong>Other contributions:</strong><ul>';
           r.peers.forEach(function(p) {
+            const role = (p.title || "").slice((p.work_title || p.title || "").length).trim();
+            const name = p.contribution || (p.work_title !== r.work_title ? p.work_title : "");
             html += "<li>" + esc(p.reviewer);
-            if (p.title && p.title !== r.title) html += ' &mdash; &ldquo;' + esc(p.title) + '&rdquo;';
+            if (name) html += (p.reviewer ? ' &mdash; ' : '') + '&ldquo;' + esc(name) + '&rdquo;';
+            if (role) html += ' ' + esc(role);
             if (p.link) html += ' <a href="' + esc(p.link) + '" target="_blank" rel="noopener">Read &rarr;</a>';
             html += "</li>";
           });
@@ -920,7 +923,7 @@
         const open = openBooks.has(first.id);
         const title = first.work_slug ?
           '<a class="title-link" href="/book/' + encodeURIComponent(first.work_slug) + '">' +
-          esc(first.title) + '</a>' : esc(first.title);
+          esc(first.work_title || first.title) + '</a>' : esc(first.title);
         const count = rows.length.toLocaleString() + (rows.length === 1 ? " review" : " reviews");
         html += '<tr class="book-group"><td colspan="5"><div class="book-line"><div>' + title +
           (first.author ? '<span class="group-author">' + esc(first.author) + '</span>' : "") +
@@ -988,60 +991,7 @@
     els.tbody.querySelectorAll(".follow-link").forEach((a) => {
       onActivate(a, (e) => {
         e.stopPropagation();
-        const holder = a.parentNode;
-        const existing = holder.querySelector(".follow-form");
-        if (existing) { existing.remove(); return; }
-        const title = a.dataset.title;
-        const author = a.dataset.author;
-        const openedAt = Date.now();
-        const div = document.createElement("div");
-        div.className = "follow-form";
-        let opts = '<label><input type="radio" name="ftype" value="book" checked> New reviews of <em>' + esc(title) + "</em>" +
-          (a.dataset.slug ? (author ? " by " + esc(author) : "") : " (title match only)") + "</label>";
-        if (author) opts += '<label><input type="radio" name="ftype" value="author"> Any new review of a book by ' + esc(author) + "</label>";
-        div.innerHTML =
-          '<p class="follow-blurb">Get an email when we index new reviews. ' +
-          (author ? "(Authors: this is the easiest way to hear about reviews of your own books.)" : "") + "</p>" +
-          opts +
-          '<label for="follow-email">Email address</label>' +
-          '<div class="follow-row"><input id="follow-email" type="email" autocomplete="email" placeholder="you@example.edu" required> ' +
-          '<button type="button">Alert me</button></div>' +
-          '<div class="hp-field" aria-hidden="true"><label>Website' +
-          '<input type="text" class="hp" tabindex="-1" autocomplete="off"></label></div>' +
-          '<p class="follow-msg" role="status" style="display:none;"></p>';
-        div.addEventListener("click", (ev) => ev.stopPropagation());
-        holder.appendChild(div);
-        const btn = div.querySelector("button");
-        const doSubmit = () => {
-          const email = div.querySelector("input[type=email]").value.trim();
-          const ftype = div.querySelector("input[name=ftype]:checked").value;
-          const value = ftype === "book" ? title : author;
-          const msg = div.querySelector(".follow-msg");
-          if (!email) { msg.textContent = "Please enter your email address."; msg.style.display = "block"; return; }
-          const fd = new FormData();
-          fd.append("email", email); fd.append("type", ftype); fd.append("value", value);
-          if (ftype === "book" && a.dataset.slug) fd.append("book_slug", a.dataset.slug);
-          const hp = div.querySelector(".hp");
-          fd.append("website", hp ? hp.value : "");
-          fd.append("ts", String(openedAt));
-          btn.disabled = true;
-          fetch("/follow", { method: "POST", body: fd })
-            .then((r) => r.json())
-            .then((j) => {
-              msg.textContent = j.message || j.error || "Something went wrong.";
-              msg.style.display = "block";
-              if (j.ok) { div.querySelector(".follow-row").style.display = "none"; }
-              else { btn.disabled = false; }
-              if (j.ok && typeof goatcounter !== "undefined" && goatcounter.count) {
-                goatcounter.count({ path: "follow-" + ftype, event: true });
-              }
-            })
-            .catch(() => { msg.textContent = "Network error — please try again."; msg.style.display = "block"; btn.disabled = false; });
-        };
-        btn.addEventListener("click", doSubmit);
-        div.querySelector("input[type=email]").addEventListener("keydown", (ev) => {
-          if (ev.key === "Enter") { ev.preventDefault(); doSubmit(); }
-        });
+        window.toggleFollowForm(a.parentNode, a.dataset);
       });
     });
 

@@ -77,8 +77,10 @@ def additions(conn, lower, since=None):
 def _entries(conn, lower, since):
     """IDs are AUTOINCREMENT. Publication dates may be incomplete or years old."""
     condition = "r.id > ?" if since is None else "r.created_at >= ?"
+    # A release published before contribution titles were recorded has no column.
+    titled = "contribution_title" in [c[1] for c in conn.execute("PRAGMA table_info(reviews)")]
     rows = conn.execute(f"""
-        SELECT r.id, r.created_at, r.book_title, r.book_author_first_name, r.book_author_last_name,
+        SELECT {'r.contribution_title' if titled else "'' AS contribution_title"}, r.symposium_group, r.id, r.created_at, r.book_title, r.book_author_first_name, r.book_author_last_name,
                r.reviewer_first_name, r.reviewer_last_name, r.publication_source, r.review_link,
                r.doi, r.subfield_primary, r.subfield_secondary, r.publication_date,
                r.entry_type, b.slug AS book_slug

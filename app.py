@@ -256,6 +256,8 @@ def normalize(record, cite=None):
     return {
         "id": record.get("id"),
         "title": record.get("book_title", ""),
+        "work_title": db.split_symposium_label(record.get("book_title"))[0],
+        "contribution": record.get("contribution_title") or "",
         "author": author,
         "reviewer": reviewer,
         "journal": record.get("publication_source", ""),
@@ -706,6 +708,27 @@ def search_page():
         BASE_URL=BASE_URL)
 
 
+def _month_of(rows, items):
+    """"July 2014" for a symposium. January 1 is how a bare year is stored."""
+    ids = {e["id"] for e in items}
+    raw = min((r.get("publication_date") or "" for r in rows if r["id"] in ids), default="")
+    m = re.match(r"(\d{4})(?:-(\d\d))?(?:-(\d\d))?", raw)
+    if not m:
+        return ""
+    year, month, day = m.groups()
+    if not month or not 1 <= int(month) <= 12 or (month, day) == ("01", "01"):
+        return year
+    return f"{date(int(year), int(month), 1):%B} {year}"
+
+
+def _contribution_order(entry):
+    """Introduction, précis, the contributors, then the author's replies."""
+    role = entry["role"]
+    rank = (0 if "Introduction" in role or role == "Symposium" else 1 if role in ("Précis", "Precis")
+            else 3 if "Reply" in role else 4 if role else 2)
+    return rank, entry["id"]
+
+
 @app.route("/book/<slug>")
 def book_page(slug):
     """Every review of one book.
@@ -722,11 +745,11 @@ def book_page(slug):
         abort(404)
     book, rows = data["book"], data["reviews"]
 
-    reviews, seen_subfields = [], []
+    entries, seen_subfields, groups = [], [], {}
     for r, item in zip(rows, normalize_rows(rows)):
         reviewer = " ".join(x for x in ((r.get("reviewer_first_name") or "").strip(),
                                         (r.get("reviewer_last_name") or "").strip()) if x)
-        reviews.append({
+        entry = {
             "reviewer": reviewer,
             "journal": r.get("publication_source") or "",
             "date": item["date_label"],
@@ -735,15 +758,34 @@ def book_page(slug):
             "link": item["link"],
             "link_search": item["link_search"],
             "citation": item["citation"],
-        })
+            "role": db.split_symposium_label(r.get("book_title"))[1],
+            "title": item["contribution"],
+            "id": r["id"],
+        }
+        entries.append(entry)
+        if item["type"] == "symposium" and r.get("symposium_group"):
+            groups.setdefault(r["symposium_group"], []).append(entry)
         for code in (r.get("subfield_primary"), r.get("subfield_secondary")):
             if code and code in SUBFIELD_NAMES and code not in seen_subfields:
                 seen_subfields.append(code)
 
+    # One contribution is not a symposium on this book: list it with the reviews.
+    symposia = [{"anchor": db.symposium_anchor(g), "journal": items[0]["journal"],
+                 "date": _month_of(rows, items), "entries": sorted(items, key=_contribution_order)}
+                for g, items in groups.items() if len(items) > 1]
+    grouped = {e["id"] for s in symposia for e in s["entries"]}
+    reviews = [e for e in entries if e["id"] not in grouped]
+
     byline = " ".join(x for x in ((book.get("author_first") or "").strip(),
                                   (book.get("author_last") or "").strip()) if x)
-    n = book["review_count"]
-    review_count_text = f"{n:,} review{'' if n == 1 else 's'}"
+    parts = []
+    if reviews or not symposia:
+        parts.append(f"{len(reviews):,} review{'' if len(reviews) == 1 else 's'}")
+    if symposia:
+        k = len(grouped)
+        parts.append(("1 symposium" if len(symposia) == 1 else f"{len(symposia)} symposia")
+                     + f" ({k} contributions)")
+    review_count_text = " and ".join(parts)
     lo, hi = (book.get("first_year") or ""), (book.get("last_year") or "")
     years = lo if lo and lo == hi else (f"{lo}–{hi}" if lo and hi else "")
 
@@ -764,11 +806,13 @@ def book_page(slug):
     # Not schema.org "Review": Google reads that as a star-rating snippet and
     # reports every page as broken, since these reviews carry no ratings.
     graph = []
-    for r, raw in zip(reviews, rows):
+    for r, raw in zip(entries, rows):
         node = {
             "@type": "Article",
             "isPartOf": {"@type": "Periodical", "name": r["journal"]},
         }
+        if r["title"]:
+            node["name"] = r["title"]
         if r["reviewer"]:
             node["author"] = {"@type": "Person", "name": r["reviewer"]}
         _, iso = publication_date(raw.get("publication_date"))
@@ -781,11 +825,13 @@ def book_page(slug):
         jsonld["subjectOf"] = graph
 
     return render_template(
-        "book.html", book=book, reviews=reviews, byline=byline,
+        "book.html", book=book, reviews=reviews, symposia=symposia, byline=byline,
+        # Offered only where it would change what is shown.
+        open_count=(n_open if 0 < (n_open := sum(e["access"] == "Open" for e in entries)) < len(entries) else 0),
         review_count_text=review_count_text, years=years,
         subfields=[(c, SUBFIELD_NAMES[c]) for c in seen_subfields],
         also_by=also_by, namesakes=namesakes, jsonld=json.dumps(jsonld, ensure_ascii=False),
-        indexable=len(reviews) >= BOOK_PAGE_MIN_REVIEWS,
+        indexable=len(entries) >= BOOK_PAGE_MIN_REVIEWS,
         BASE_URL=BASE_URL)
 
 

@@ -62,6 +62,8 @@ _NAME_SUFFIX = re.compile(r"(?:,?\s+(?:[JS]r\.?|II|III|IV)|,\s*(?:(?:[A-Z][a-z]{
 
 def book_key(title, author_last):
     """Stable identity for a book. Empty title -> None (never grouped)."""
+    # A précis or an author's reply belongs to the book it discusses.
+    title, _ = db.split_symposium_label(title)
     # "&" is "and": "Violence, Domination, & the Ethics..." and "...and the
     # Ethics..." are one book (154 such pairs were split, 2026-10-25).
     t = db.book_words((title or "").replace("&", " and "))
@@ -72,6 +74,11 @@ def book_key(title, author_last):
     a = db.book_words(_NAME_SUFFIX.sub("", author_last or "")).split() or \
         db.book_words(author_last).split()
     return f"{t}|{a[-1] if a else ''}" if t else None
+
+
+# How those labels looked in the keys built before 2026-12-23.
+_LABELLED = re.compile(r" (?:precis|author s reply(?: to .+)?|reviewer s rejoinder"
+                       r"|(?:symposium )?introduction|symposium)$")
 
 
 def make_slug(title, author_last, taken):
@@ -168,18 +175,19 @@ def _rebuild(conn, verbose):
         if not key:
             continue
         g = groups.get(key)
+        title, _ = db.split_symposium_label(r["t"])
         year = (r["d"] or "")[:4]
         old_key = r["book_key"]
         if g is None:
-            g = groups[key] = {"title": r["t"], "f": r["f"] or "", "l": r["l"] or "",
+            g = groups[key] = {"title": title, "f": r["f"] or "", "l": r["l"] or "",
                                "n": 1, "lo": year, "hi": year, "old": {}}
             g["old"][old_key] = 1
         else:
             g["old"][old_key] = g["old"].get(old_key, 0) + 1
             g["n"] += 1
             # keep the longest title seen — usually the one with its subtitle
-            if len(r["t"]) > len(g["title"]):
-                g["title"], g["f"], g["l"] = r["t"], r["f"] or "", r["l"] or ""
+            if len(title) > len(g["title"]):
+                g["title"], g["f"], g["l"] = title, r["f"] or "", r["l"] or ""
             if year:
                 g["lo"] = min(g["lo"] or year, year)
                 g["hi"] = max(g["hi"] or year, year)
@@ -197,6 +205,11 @@ def _rebuild(conn, verbose):
                  if k in owners and k not in groups and owners[k][2] == key]
         if key in existing:
             prior.insert(0, existing[key])
+        if prior and key not in existing and all(
+                _LABELLED.match(old.split("|")[0][len(key.split("|")[0]):]) for old in g["old"] if old):
+            # Only labelled contributions so far: "...-precis-soames" is no
+            # address for the book, so give it its own and redirect the others.
+            prior.insert(0, make_slug(g["title"], g["l"], taken))
         slug = prior[0] if prior else make_slug(g["title"], g["l"], taken)
         redirects += [(old, slug) for old in prior[1:]]
         rows.append((key, slug, g["title"], g["f"], g["l"], g["n"], g["lo"], g["hi"]))
