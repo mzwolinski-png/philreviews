@@ -23,9 +23,10 @@ sys.path.insert(0, ROOT)
 
 import db
 if __package__:
-    from . import assign_languages
+    from . import assign_languages, build_people
 else:
     import assign_languages
+    import build_people
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS books (
@@ -118,6 +119,7 @@ def rebuild(verbose=False, *, snapshot=None):
             conn.execute("ALTER TABLE books ADD COLUMN contribution_count INTEGER NOT NULL DEFAULT 0")
         conn.execute("BEGIN IMMEDIATE")
         stats = _rebuild(conn, verbose)
+        stats.update(build_people.rebuild(conn))
         # Other connections cannot write during BEGIN IMMEDIATE. The
         # connection's own commit does not increment its data_version.
         version = conn.execute("PRAGMA data_version").fetchone()[0]

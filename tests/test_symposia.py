@@ -66,7 +66,7 @@ class Page(unittest.TestCase):
         html = self.client.get("/book/" + slug).get_data(as_text=True)
         self.assertIn("1 review and 1 symposium (4 contributions)", html)
         body = html[html.index('id="symposium-philosophical-studies-2026-good-as-usual"'):]
-        order = [body.index(x) for x in ("Editor</a>", "Précis</span>", "Dreier</a>", "Reply</span>")]
+        order = [body.index(x) for x in ("Editor <", "Précis</span>", "Dreier<", "Reply</span>")]
         self.assertEqual(order, sorted(order))
         self.assertIn("Show known open-access reviews (1)", html)
         self.assertNotIn("[Précis]", html)
@@ -92,7 +92,8 @@ class Page(unittest.TestCase):
         build_books.rebuild()
         (slug, _, _), = self.book()
         html = self.client.get("/book/" + slug).get_data(as_text=True)
-        self.assertIn(">Reviewer not recorded</a>", html)
+        self.assertIn("<td>Reviewer not recorded</td>", html)
+        self.assertIn(">Read review&nbsp;&#8599;</a>", html)
         self.assertNotIn("Reviewed by </span>Reviewer", html)
 
     def test_old_addresses_still_lead_to_the_book(self):

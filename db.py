@@ -1554,23 +1554,16 @@ def most_reviewed(since, until, subfield=None, language=None, limit=20):
     return _hourly(("most", since, until, subfield, language, limit), run)
 
 
-def new_symposia(until, subfield=None, language=None, limit=12):
-    """Symposia by when their first piece appeared, newest first."""
-    clause, params = _only(subfield, language)
+def new_symposia(until, subfield=None, language=None, limit=12, since=""):
+    """Symposia by when their first piece appeared, newest first.
 
-    def run():
-        conn = _get_read_conn()
-        conn.row_factory = sqlite3.Row
-        return [dict(r) for r in conn.execute(f"""
-            SELECT r.symposium_group, b.slug, b.title, b.author_first, b.author_last,
-                   r.publication_source, count(*) AS pieces, min(r.publication_date) AS first_date,
-                   max(r.created_at) AS added
-            FROM reviews r JOIN books b USING(book_key)
-            WHERE r.entry_type = 'symposium' AND r.symposium_group != ''
-              AND r.publication_date > '1' AND r.publication_date <= ?{clause}
-            GROUP BY r.symposium_group, r.book_key HAVING pieces > 1
-            ORDER BY first_date DESC, b.title LIMIT ?""", [until, *params, limit])]
-    return _hourly(("symposia", until, subfield, language, limit), run)
+    The filters choose symposia, never pieces of one: size and date are always
+    those of the whole, as on its book's page.
+    """
+    return [s for s in all_symposia()
+            if (since or "1") <= s["first_date"] <= until
+            and (not subfield or subfield in s["subfields"])
+            and (not language or language in s["languages"])][:limit]
 
 
 def all_symposia():
@@ -1584,7 +1577,7 @@ def all_symposia():
                 SELECT r.symposium_group, r.book_key, b.slug, b.title, b.author_first, b.author_last,
                        r.book_title, r.publication_source, r.publication_date, r.reviewer_first_name,
                        r.reviewer_last_name, r.contribution_title, r.access_type,
-                       r.subfield_primary, r.subfield_secondary
+                       r.subfield_primary, r.subfield_secondary, r.language, r.created_at
                 FROM reviews r JOIN books b USING(book_key)
                 WHERE r.entry_type = 'symposium' AND r.symposium_group != '' ORDER BY r.id"""):
             groups.setdefault((r["symposium_group"], r["book_key"]), []).append(r)
@@ -1607,6 +1600,7 @@ def all_symposia():
                 first_date=min((r["publication_date"] or "" for r in rows if (r["publication_date"] or "") > "1"), default=""),
                 reply="Author's Reply" in roles or "Author’s Reply" in roles,
                 open_pieces=sum((r["access_type"] or "").lower() == "open" for r in rows),
+                languages={r["language"] for r in rows}, added=max(r["created_at"] or "" for r in rows),
                 subfields={c for r in rows for c in (r["subfield_primary"], r["subfield_secondary"]) if c})
             item["words"] = book_words(" ".join(
                 [first["title"], first["author_first"] or "", first["author_last"] or "", first["publication_source"] or ""]
@@ -1632,7 +1626,7 @@ def recent_open(until, subfield=None, language=None, limit=12):
     return _hourly(("open", until, subfield, language, limit), run)
 
 
-def feed_reviews(since, subfield=None, journal=None, limit=100):
+def feed_reviews(since, subfield=None, journal=None, limit=500):
     """Latest additions for a feed. Only issues since a date: a bulk import of
     old reviews would otherwise fill every reader's inbox."""
     clause, params = _only(subfield)
@@ -1857,3 +1851,66 @@ def decide_question(qid, decision, note=""):
         elif decision == "reject":
             conn.execute("UPDATE weekly_questions SET status = 'rejected', note = ? "
                          "WHERE id = ? AND status = 'pending'", (note, qid))
+
+
+# --- Reviewers (built by scripts/build_people.py) ---
+
+def reviewer_links(review_ids):
+    """{review id: [(name as printed there, page address), ...]} for reviewers with a page."""
+    out, ids = {}, [i for i in dict.fromkeys(review_ids) if i]
+    try:
+        for start in range(0, len(ids), 400):
+            chunk = ids[start:start + 400]
+            for rid, shown, page in _get_read_conn().execute(
+                    f"SELECT review_id, shown, page FROM person_reviews WHERE review_id IN ({','.join('?' * len(chunk))}) "
+                    "ORDER BY review_id, position", chunk):
+                out.setdefault(rid, []).append((shown, page))
+    except sqlite3.OperationalError:   # a catalog from before reviewer pages
+        return {}
+    return out
+
+
+def get_person(slug):
+    """A reviewer page: {"person", "names", "reviews"}, {"moved": slug}, or None."""
+    conn = _get_read_conn()
+    conn.row_factory = sqlite3.Row
+    try:
+        person = conn.execute("SELECT * FROM people WHERE slug = ?", (slug,)).fetchone()
+        if not person:
+            other = conn.execute("SELECT page FROM person_names WHERE slug = ?", (slug,)).fetchone()
+            return {"moved": other["page"]} if other else None
+        names = [dict(r) for r in conn.execute(
+            "SELECT * FROM person_names WHERE page = ? ORDER BY used DESC, shown", (slug,))]
+        rows = [dict(r) for r in conn.execute(
+            """SELECT r.*, p.shown AS printed, p.own FROM person_reviews p JOIN reviews r ON r.id = p.review_id
+               WHERE p.page = ? ORDER BY r.publication_date DESC, r.id DESC""", (slug,))]
+    except sqlite3.OperationalError:
+        return None
+    return {"person": dict(person), "names": names, "reviews": rows}
+
+
+def similar_people(slug, names):
+    """Pages under names that could be mistaken for this one: another middle
+    name, another era, a Jr., or the same initials. Never merged, only listed."""
+    conn = _get_read_conn()
+    conn.row_factory = sqlite3.Row
+    given = [n["given"].split() for n in names if n["given"]]
+    out = {}
+    for surname in {n["surname"] for n in names}:
+        for r in conn.execute("""SELECT n.given, n.page, p.* FROM person_names n JOIN people p ON p.slug = n.page
+                                 WHERE n.surname = ? AND n.page != ?""", (surname, slug)):
+            theirs = r["given"].split()
+            for ours in given:
+                initials = len(ours[0]) == 1 or len(theirs[0]) == 1
+                if ours[0] == theirs[0] and not initials or initials and all(
+                        a[0] == b[0] and (a == b or 1 in (len(a), len(b))) for a, b in zip(ours, theirs)):
+                    out[r["page"]] = dict(r)
+    return sorted(out.values(), key=lambda p: (-(p["reviews"] + p["contributions"]), p["name"]))
+
+
+def people_for_sitemap(min_reviews=3):
+    try:
+        return [tuple(r) for r in _get_read_conn().execute(
+            "SELECT slug, last_year FROM people WHERE reviews + contributions >= ? ORDER BY slug", (min_reviews,))]
+    except sqlite3.OperationalError:
+        return []

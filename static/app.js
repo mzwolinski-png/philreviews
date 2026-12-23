@@ -858,7 +858,9 @@
       html += "</td>";
       html += "<td>" + nameLink("author", r.author) + "</td>";
       html += '<td class="reviewer">' + (r.reviewer ?
-        '<span class="mobile-only">Reviewed by </span>' + nameLink("reviewer", r.reviewer) :
+        '<span class="mobile-only">Reviewed by </span>' + r.reviewer_parts.map(([text, page]) => page ?
+          '<a href="/reviewer/' + encodeURIComponent(page) + '">' + esc(text) + "</a>" :
+          r.reviewer_parts.length === 1 ? nameLink("reviewer", text) : esc(text)).join("") :
         '<span class="muted">Reviewer not recorded</span>') + "</td>";
       html += "<td>" + nameLink("journal", r.journal) + "</td>";
       html += '<td class="date"><span>' + esc(r.date_label) + '</span><span class="mobile-only access-note">' +

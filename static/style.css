@@ -1666,3 +1666,15 @@ th[data-sort] button { color: inherit; text-align: left; font: inherit; width: 1
   .symposia-filter .years label { flex: 1; }
   .symposia-filter .years input { width: 100%; }
 }
+.on-page { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; margin: 1rem 0 0; }
+.on-page a { padding: 0.25rem 0; color: var(--brand); font-size: 0.92rem; }
+
+/* Reviewer pages, and the link to the review itself */
+.read a, .read-link { display: inline-block; padding: 0.2rem 0; color: var(--brand); font: 600 0.88rem var(--ui); white-space: nowrap; }
+.discover li > a.read-link { font: 600 0.88rem var(--ui); }
+.name-note { max-width: 46rem; margin: 1rem 0; font-size: 0.92rem; color: var(--ink-3); }
+.name-note.caution { padding: 0.7rem 0.9rem; border: 1px solid var(--line-strong); background: var(--surface); }
+.name-note a, .similar a { color: var(--brand); }
+.similar { font-size: 0.92rem; }
+.review-table .reviewer a { color: var(--brand); text-decoration: none; }
+.review-table .reviewer a:hover { text-decoration: underline; }

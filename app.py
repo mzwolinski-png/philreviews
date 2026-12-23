@@ -301,12 +301,33 @@ def count_label(entries, contributions=0):
     return ", ".join(parts)
 
 
+def reviewer_parts(printed, links):
+    """The reviewer field cut into [text, page or None], to link each person in it.
+
+    The words stay exactly as printed. A name that cannot be found in them is
+    left unlinked.
+    """
+    def letters(text):
+        return re.sub(r"[\W_]+", "", text).casefold()
+    if len(links) == 1 and letters(links[0][0]) == letters(printed):
+        return [[printed, links[0][1]]]
+    parts, rest = [], printed
+    for shown, page in links:
+        m = re.search(r"[\W_]*".join(map(re.escape, re.findall(r"[^\W_]+", shown))) + r"(?![^\W_])\.?", rest)
+        if m:
+            parts += [[rest[:m.start()], None], [m.group(0), page]]
+            rest = rest[m.end():]
+    return [p for p in [*parts, [rest, None]] if p[0]]
+
+
 def with_book_links(rows):
     """normalize() a page of rows and attach each row's book page, if it has one."""
     links = db.book_links_for_reviews([r.get("book_key") for r in rows],
                                       min_reviews=1)
+    people = db.reviewer_links([r.get("id") for r in rows])
     out = []
     for r, item in zip(rows, normalize_rows(rows)):
+        item["reviewer_parts"] = reviewer_parts(item["reviewer"], people.get(r.get("id"), []))
         slug, n, contributions = links.get(r.get("book_key") or "", (None, 0, 0))
         item["work_slug"] = slug  # navigation and alerts include singletons
         item["book_slug"] = slug if n >= BOOK_PAGE_MIN_REVIEWS else None
@@ -419,7 +440,8 @@ def discover():
     resp = make_response(render_template(
         "discover.html", books=books, subfield=subfield, language=language, subfields=SUBFIELD_NAMES,
         subfield_name=SUBFIELD_NAMES.get(subfield, ""),
-        symposia=_symposium_rows(db.new_symposia(until, subfield, language)),
+        symposia=_symposium_rows(db.new_symposia(
+            until, subfield, language, since=today.replace(day=1, year=today.year - 5).isoformat())),
         open_reviews=with_book_links(db.recent_open(until, subfield, language)), BASE_URL=BASE_URL))
     resp.headers["Cache-Control"] = "public, max-age=3600"
     return resp
@@ -917,11 +939,13 @@ def book_page(slug):
     book, rows = data["book"], data["reviews"]
 
     entries, seen_subfields, groups = [], [], {}
+    people = db.reviewer_links([r["id"] for r in rows])
     for r, item in zip(rows, normalize_rows(rows)):
         reviewer = " ".join(x for x in ((r.get("reviewer_first_name") or "").strip(),
                                         (r.get("reviewer_last_name") or "").strip()) if x)
         entry = {
             "reviewer": reviewer,
+            "reviewer_parts": reviewer_parts(reviewer, people.get(r["id"], [])),
             "journal": r.get("publication_source") or "",
             "date": item["date_label"],
             "access": item["access"],
@@ -1006,6 +1030,50 @@ def book_page(slug):
         count_label=count_label, BASE_URL=BASE_URL)
 
 
+@app.route("/reviewer/<slug>")
+def reviewer_page(slug):
+    """What was published under one printed name. Not a claim about who that is."""
+    data = db.get_person(slug)
+    if not data:
+        abort(404)
+    if "moved" in data:   # temporary: which spelling leads can change
+        return redirect(f"/reviewer/{data['moved']}", code=302)
+    person, reviews, contributions, own = data["person"], [], [], []
+    for raw, item in zip(data["reviews"], with_book_links(data["reviews"])):
+        item["role"] = db.split_symposium_label(raw["book_title"])[1]
+        (own if raw["own"] else contributions if item["type"] == "symposium" else reviews).append(item)
+    years = person["first_year"]
+    if years and person["last_year"] != years:
+        years += "–" + person["last_year"]
+    bare = re.sub(r" \(to \d{4}\)$", "", person["name"])
+    fields = Counter(r["subfield_primary"] for r in data["reviews"] if r["subfield_primary"] in SUBFIELD_NAMES)
+    resp = make_response(render_template(
+        "reviewer.html", person=person, name=f"{bare} ({years})" if bare != person["name"] else bare, bare=bare,
+        reviews=reviews, contributions=contributions, own=own, years=years,
+        also=[n["shown"] for n in data["names"] if n["shown"] != person["name"]],
+        similar=db.similar_people(slug, data["names"]),
+        counts=count_label(len(reviews) + len(contributions), len(contributions)),
+        fields=[(c, SUBFIELD_NAMES[c]) for c, _ in fields.most_common(4)],
+        indexable=len(reviews) + len(contributions) >= REVIEWER_SITEMAP_MIN, BASE_URL=BASE_URL))
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
+
+
+#: Names with fewer reviews have a page but are not offered to search engines.
+REVIEWER_SITEMAP_MIN = 3
+
+
+@app.route("/sitemap-reviewers.xml")
+def sitemap_reviewers():
+    urls = "".join(f"<url><loc>{BASE_URL}/reviewer/{quote(slug)}</loc><priority>0.5</priority></url>"
+                   for slug, _ in db.people_for_sitemap(REVIEWER_SITEMAP_MIN))
+    resp = make_response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                         + urls + "</urlset>")
+    resp.headers["Content-Type"] = "application/xml"
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
+
+
 @app.route("/journals")
 def journals_index():
     meta = db.get_metadata()
@@ -1042,7 +1110,8 @@ def sitemap_index():
     pages = (n_books + SITEMAP_PAGE_SIZE - 1) // SITEMAP_PAGE_SIZE
     xml = ['<?xml version="1.0" encoding="UTF-8"?>',
            '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-           f'<sitemap><loc>{BASE_URL}/sitemap-pages.xml</loc></sitemap>']
+           f'<sitemap><loc>{BASE_URL}/sitemap-pages.xml</loc></sitemap>',
+           f'<sitemap><loc>{BASE_URL}/sitemap-reviewers.xml</loc></sitemap>']
     for i in range(1, pages + 1):
         xml.append(f'<sitemap><loc>{BASE_URL}/sitemap-books-{i}.xml</loc></sitemap>')
     xml.append('</sitemapindex>')

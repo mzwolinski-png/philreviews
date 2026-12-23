@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    {% include 'theme_start.html' %}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reviews by {{ name }} — PhilReviews</title>
+    <meta name="description" content="{{ counts }} published under the name {{ bare }}{% if years %}, {{ years }}{% endif %}, with links to each.">
+    <link rel="canonical" href="{{ BASE_URL }}/reviewer/{{ person.slug }}">
+    {% if not indexable %}<meta name="robots" content="noindex, follow">{% endif %}
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Reviews by {{ name }} — PhilReviews">
+    <meta property="og:description" content="{{ counts }}.">
+    <meta property="og:url" content="{{ BASE_URL }}/reviewer/{{ person.slug }}">
+    <meta property="og:image" content="https://philreviews.org/static/og-image.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='people1') }}">
+    <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+
+{% include 'masthead.html' %}
+
+{% macro item(r) %}
+        <li>{% if r.work_slug %}<a href="/book/{{ r.work_slug }}">{{ r.work_title or r.title }}</a>{% else %}<strong>{{ r.title }}</strong>{% endif %}{% if r.author %} <span class="by">{{ r.author }}</span>{% endif %}{% if r.role %} <span class="role">{{ r.role }}</span>{% endif %}
+            {% if r.contribution %}<span class="contribution">{{ r.contribution }}</span>{% endif %}
+            <div class="muted"><em>{{ r.journal }}</em>{% if r.citation %}, {{ r.citation }}{% endif %}{% if r.date_label %}, {{ r.date_label }}{% endif %} &middot; {{ r.access or "Access unknown" }}{% if r.reviewer | replace('.', '') != bare | replace('.', '') %} &middot; signed {{ r.reviewer }}{% endif %}</div>
+            {% if r.link %}<a class="read-link" href="{{ r.link }}" rel="nofollow">{{ "Find it" if r.link_search else "Read review" if r.type != "symposium" else "Read" }}&nbsp;&#8599;</a>{% endif %}</li>
+{% endmacro %}
+<div class="container discover">
+    <nav class="breadcrumb"><a href="/">Home</a> &rsaquo; Reviewer</nav>
+    <h1 class="page-title">Reviews by {{ name }}</h1>
+    <p class="page-stats">{{ counts }}{% if years %} &middot; {{ years }}{% endif %}</p>
+    {% if also %}<p class="muted">Also printed as {{ also | join("; ") }}</p>{% endif %}
+
+    <p class="name-note{% if person.shared %} caution{% endif %}">{% if person.shared %}<strong>This name may belong to more than one person.</strong> {% endif %}This page gathers reviews by the name printed on them, and different people can share a name. <a href="mailto:mzwolinski@sandiego.edu?subject={{ ('PhilReviews reviewer page: ' ~ name) | url_encode }}&amp;body={{ (BASE_URL ~ '/reviewer/' ~ person.slug) | url_encode }}%0A%0A">Report a mistake</a> or see <a href="/about#reviewers">how we handle names</a>.</p>
+
+    {% if similar %}
+    <p class="similar">Listed separately: {% for p in similar[:12] %}<a href="/reviewer/{{ p.slug }}">{{ p.name }}</a> ({{ p.reviews + p.contributions }}){{ ", " if not loop.last }}{% endfor %}{% if similar | length > 12 %} and {{ similar | length - 12 }} more{% endif %}</p>
+    {% endif %}
+
+    {% if reviews %}
+    {% if contributions or own %}<h2 class="page-subtitle">Reviews ({{ reviews | length }})</h2>{% endif %}
+    <ul class="plain-list">{% for r in reviews %}{{ item(r) }}{% endfor %}</ul>
+    {% endif %}
+    {% if contributions %}
+    <h2 class="page-subtitle">Contributions to book symposia ({{ contributions | length }})</h2>
+    <ul class="plain-list">{% for r in contributions %}{{ item(r) }}{% endfor %}</ul>
+    {% endif %}
+    {% if own %}
+    <h2 class="page-subtitle">On their own books ({{ own | length }})</h2>
+    <p class="muted">Summaries and replies to critics in symposia. Not counted above.</p>
+    <ul class="plain-list">{% for r in own %}{{ item(r) }}{% endfor %}</ul>
+    {% endif %}
+
+    {% if fields %}
+    <p class="page-cta">{% for code, label in fields %}<a href="/subfield/{{ code }}" class="quick-action-btn">{{ label }}</a> {% endfor %}</p>
+    {% endif %}
+    <p><a href="/#author={{ bare | url_encode }}">Search for books by authors named {{ bare }}</a></p>
+</div>
+
+{% include 'footer.html' %}
+
+{% include 'theme_toggle.html' %}
+</body>
+</html>

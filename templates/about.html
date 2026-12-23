@@ -16,7 +16,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='symposia4') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='people1') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </head>
 <body>
@@ -30,12 +30,15 @@
     <h2>What’s included?</h2>
     <p>The index contains {{ "{:,}".format(total) }} entries from {{ "{:,}".format(sources) }} <a href="/journals">journals and other sources</a>, including review essays and contributions to book symposia. Coverage varies by source and year. A missing result can mean a review hasn’t been indexed yet.</p>
     <p>Search by book title, author, reviewer or source. Choose <strong>Group by book</strong> to see the reviews that match your search together. Books are grouped using title and author information, so variant spellings can separate reviews of the same work. Browse <a href="/subfields">subfields</a> for related reading. A review may belong to more than one subfield.</p>
-    <p>For a sense of what is being discussed now, see <a href="/discover">Discover</a>. It lists the most reviewed books of the past 12 months, new book symposia and RSS feeds.</p>
+    <p>For a sense of what is being discussed now, see <a href="/discover">Discover</a>. It lists the most reviewed books of the past 12 months, the latest <a href="/symposia">book symposia</a> and RSS feeds.</p>
     <h2>Which date am I seeing?</h2>
     <p>The date belongs to the review or its journal issue. When only a month or year is known, we show that much. A future issue date can appear when an article is available online ahead of print. Choose <strong>Recently added</strong> to sort by when a review joined the index, including reviews from older issues.</p>
     <h2>Can I read the review?</h2>
     <p>PhilReviews links to the original source. <strong>Open</strong> means the review was listed as freely available. <strong>Restricted</strong> means you may need a subscription, a purchase or access through a library. <strong>Access unknown</strong> means we have no access information. Availability can change.</p>
     <p>When a direct link is unavailable, look for a citation or a link to the book page. The journal, volume and page numbers can help you find the review through your library.</p>
+    <h2 id="reviewers">How do reviewer pages work?</h2>
+    <p>A reviewer page gathers what was published under one printed name. We join two spellings, such as a name with and without a middle initial, only when there is evidence besides the name. When in doubt we keep them apart, so one person&rsquo;s reviews can be spread over several pages, and people who share a name exactly can still appear together.</p>
+    <p>If a review is credited to the wrong person, or two people have been combined, <a href="mailto:mzwolinski@sandiego.edu?subject=PhilReviews%20reviewer%20page">write to us</a> and we will separate them promptly while we check. We can also join name variants, use a name you now go by, or take down the page that gathers your reviews. You need not give a reason, and we will not publish one. The entries for the reviews themselves normally stay in the index, as part of the published record.</p>
     <h2>How do I report a correction?</h2>
     <p>Email <a href="mailto:mzwolinski@sandiego.edu?subject=PhilReviews%20correction">Matt Zwolinski</a> with the book title, reviewer, journal and the correction. A link to the book page or the original publication helps identify the right entry.</p>
 </main>

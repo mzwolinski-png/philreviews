@@ -828,6 +828,20 @@ def _run_update():
         except Exception:
             log.exception("Initials expansion failed")
 
+        # Who OpenAlex and ORCID say wrote each new review: evidence for reviewer pages.
+        try:
+            import reviewer_ids
+            log.info("Reviewer ids: %d checked" % reviewer_ids.fill())
+        except Exception:
+            log.exception("Reviewer ids failed")
+
+        # Books probably listed already under a slightly different title: Matt decides.
+        try:
+            import similar_titles
+            log.info("Similar titles: %d put in the review app" % similar_titles.hold())
+        except Exception:
+            log.exception("Similar titles failed")
+
         # What each new symposium contribution is itself called.
         try:
             import contribution_titles

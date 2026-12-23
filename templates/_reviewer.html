@@ -1,0 +1,2 @@
+{% macro names(r) %}{% for text, page in r.reviewer_parts %}{% if page %}<a href="/reviewer/{{ page }}">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endfor %}{% endmacro %}
+{% macro cell(r) %}{% if r.reviewer %}<span class="mobile-only">Reviewed by </span>{{ names(r) }}{% else %}<span class="muted">Reviewer not recorded</span>{% endif %}{% endmacro %}
