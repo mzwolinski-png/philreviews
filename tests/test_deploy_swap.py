@@ -213,6 +213,68 @@ class Installer(unittest.TestCase):
         self.assertEqual(install_catalog.identity(self.live), (1, NEW))
 
 
+class ReplaceBroken(LocalCatalog):
+    """2026-09-27: the live database was malformed. The usual checks ask the
+    site what it is serving, so they would have refused to repair it."""
+    def setUp(self):
+        super().setUp()
+        self.server = self.root / "server"
+        self.server.mkdir()
+        self.live = self.server / "reviews.db"
+
+    def stage(self):
+        path = self.root / "snapshot.db"
+        path.unlink(missing_ok=True)
+        expected = deploy._snapshot(path)
+        shutil.copyfile(path, self.server / f"reviews-{expected[1]}.db")
+        return expected
+
+    def test_sound_catalog_is_refused(self):
+        first = self.stage()
+        os.replace(self.server / f"reviews-{first[1]}.db", self.live)
+        with self.assertRaisesRegex(ValueError, "sound"):
+            install_catalog.install(self.server, self.stage(), deploy.BROKEN)
+        self.assertEqual(install_catalog.identity(self.live), first)
+
+    def test_damaged_missing_or_empty_catalog_is_replaced(self):
+        good = self.stage()
+        whole = (self.server / f"reviews-{good[1]}.db").read_bytes()
+        middle = whole[:8192] + b"\xff" * (len(whole) - 8192)
+        for damage in (b"not a database" * 100, whole[:len(whole) // 2], middle, b"", None):
+            expected = self.stage()
+            self.live.unlink(missing_ok=True)
+            if damage is not None:
+                self.live.write_bytes(damage)
+            wal = self.server / "reviews.db-wal"
+            wal.write_bytes(b"old log")
+            install_catalog.install(self.server, expected, deploy.BROKEN)
+            self.assertEqual(install_catalog.identity(self.live), expected)
+            self.assertFalse(wal.exists())
+            kept = self.server / "broken-reviews.db"
+            self.assertEqual(kept.read_bytes() if kept.exists() else None, damage)
+
+    def test_a_locked_catalog_is_not_called_broken(self):
+        self.live.touch()
+        with mock.patch.object(install_catalog, "identity",
+                               side_effect=sqlite3.OperationalError("database is locked")):
+            with self.assertRaises(sqlite3.OperationalError):
+                install_catalog.broken(self.live)
+
+    def test_only_used_on_request_and_only_when_the_site_has_no_answer(self):
+        down = deploy.requests.HTTPError("503")
+        with mock.patch.object(deploy, "_live_identity", side_effect=down):
+            with self.assertRaises(deploy.requests.HTTPError):
+                deploy._live_or_broken(False)
+            with self.assertLogs(deploy.log, "WARNING"):
+                self.assertEqual(deploy._live_or_broken(True), deploy.BROKEN)
+        with mock.patch.object(deploy, "_live_identity", return_value=(2, OLD)):
+            self.assertEqual(deploy._live_or_broken(True), (2, OLD))
+
+    def test_size_floor_still_applies(self):
+        with self.assertRaises(ValueError):
+            deploy._check_size(150000, deploy.BROKEN[0], None)
+
+
 class LiveCheck(unittest.TestCase):
     def test_identity_includes_generation_even_when_count_is_unchanged(self):
         answer = mock.Mock()

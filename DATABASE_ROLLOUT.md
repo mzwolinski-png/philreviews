@@ -24,3 +24,13 @@ This change covers the catalog, its derived tables and publication. The producti
 For an issue before the swap, the previous release should remain available. For an ambiguous result after the swap, compare the live ID with the job log and inspect the catalog before deciding to recover. Keep the current source database, weekly state, subscriber database and failed snapshot evidence intact.
 
 To recover a previous publication, decompress a verified archive into a separate temporary directory. Check its SQLite integrity, contents and embedded release ID. With scheduled jobs paused, use the usual publisher with `DB_PATH` pointing at that **copy** and the release-aware web app still running. Publication rebuilds the index and issues a new ID. Verify the site, then reconcile the local source and checkpoints before resuming schedules. Recovery is a deliberate operator action. A prior code checkout alone does not revert database content.
+
+### The live database is corrupt or missing
+
+An ordinary sync refuses, because the site cannot say what it is serving. Once the local catalog is known to be good, run from the project folder with the usual environment loaded:
+
+```
+python3 -c "import deploy; print(deploy.sync_to_fly(replace_broken=True))"
+```
+
+The server inspects its own file first and refuses if it is sound. The damaged file is kept as `/data/broken-reviews.db` (one copy; delete it after diagnosis). The 200,000-review floor and all local checks still apply.

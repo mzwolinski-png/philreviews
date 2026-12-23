@@ -176,8 +176,12 @@ def _check_size(count, live_count, approved_count):
 
 
 def _console(command, timeout=60):
-    return subprocess.run(["fly", "ssh", "console", "-a", FLY_APP, "-C", command],
-                          cwd=ROOT, capture_output=True, text=True, timeout=timeout, check=True)
+    result = subprocess.run(["fly", "ssh", "console", "-a", FLY_APP, "-C", command],
+                            cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+    if result.returncode:   # say what the server said, not just "exit status 1"
+        raise RuntimeError("Fly command failed: "
+                           + " ".join((result.stderr or result.stdout or "").split())[-300:])
+    return result
 
 
 def _transfer(archive, expected, previous):
@@ -201,7 +205,8 @@ def _transfer(archive, expected, previous):
         encoded = base64.b64encode(installer).decode()
         result = _console(
             f"""python3 -c "import base64; exec(base64.b64decode('{encoded}'))" """
-            f"{count} {release} {previous[0]} {previous[1]}", timeout=120)
+            f"{count} {release} {previous[0]} {previous[1]}",
+            timeout=600 if previous == BROKEN else 120)
         if "SWAP_OK" not in result.stdout.split():
             raise RuntimeError("Remote swap was not confirmed")
     finally:
@@ -241,7 +246,22 @@ def _clear_stale_uploads(directory):
             shutil.rmtree(old, ignore_errors=True)
 
 
-def _publish(directory, retries, approved_count):
+BROKEN = (0, "broken")   # stands in for a live catalog that cannot say what it is
+
+
+def _live_or_broken(replace_broken):
+    """The site's answer. When it has none and the caller allows it, BROKEN:
+    the installer then replaces the file only if it finds it damaged itself."""
+    try:
+        return _live_identity()
+    except requests.RequestException as exc:
+        if not replace_broken:
+            raise
+        log.warning("Live site gives no catalog status (%s); the server will check the file", exc)
+        return BROKEN
+
+
+def _publish(directory, retries, approved_count, replace_broken=False):
     path = directory / "reviews.db"
     archive = directory / "reviews.db.gz"
     _require_checks_complete()
@@ -252,7 +272,7 @@ def _publish(directory, retries, approved_count):
     previous = None
     for attempt in range(1, retries + 1):
         try:
-            live = _live_identity()
+            live = _live_or_broken(replace_broken)
             if live == expected:  # the swap succeeded but the SSH reply was lost
                 return expected, archive
             if previous is None:
@@ -275,13 +295,17 @@ def _publish(directory, retries, approved_count):
     raise ValueError("At least one publication attempt is required")
 
 
-def sync_to_fly(retries=3, *, approved_count=None):
-    """True only after the site reports this exact release and review count."""
+def sync_to_fly(retries=3, *, approved_count=None, replace_broken=False):
+    """True only after the site reports this exact release and review count.
+
+    replace_broken=True is for a live database that is corrupt or missing, when
+    the site cannot answer the usual checks. It has no effect on a healthy one.
+    """
     try:
         with _publication_lock(), tempfile.TemporaryDirectory(
                 prefix="reviews.db.upload-", dir=Path(db.DB_PATH).parent) as tmp:
             _clear_stale_uploads(Path(tmp))
-            expected, archive = _publish(Path(tmp), retries, approved_count)
+            expected, archive = _publish(Path(tmp), retries, approved_count, replace_broken)
             try:
                 _retain(archive, expected[1])
             except OSError:
