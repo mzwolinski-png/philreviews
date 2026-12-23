@@ -402,6 +402,62 @@ def _looks_automated(form):
 _VERIFY_SEND_CAP_PER_DAY = 40
 
 
+def _send_confirmation(token=None):
+    request_row = db.claim_confirmation(_VERIFY_SEND_CAP_PER_DAY, token)
+    if not request_row:
+        return False
+    kind, reference, email, description = request_row
+    try:
+        from notify import send_follow_verification_email, send_verification_email
+        if kind == "subscriber":
+            sent = send_verification_email(email, reference)
+        else:
+            sent = send_follow_verification_email(email, reference, description)
+    except Exception:
+        app.logger.exception("Confirmation delivery failed")
+        sent = False
+    db.finish_confirmation(reference, bool(sent))
+    return bool(sent)
+
+
+def _confirmation_response(token, label):
+    if not _send_confirmation(token):
+        return jsonify(error="We couldn’t send the confirmation right now. "
+                       "Your request is saved for retry. Please try again tomorrow "
+                       "if no email arrives."), 503
+    return jsonify(ok=True, message=f"Check your email to confirm your {label}. "
+                   "If you don't see it, check spam and add updates@philreviews.org to your contacts.")
+
+
+# Fly runs one threaded worker. Retry on traffic, without delaying a response
+# or starting threads at import in the preloaded Gunicorn master.
+_retry_lock = threading.Lock()
+_next_retry = 0.0
+
+
+def _retry_confirmation():
+    try:
+        _send_confirmation()
+    except Exception:
+        app.logger.exception("Could not process pending confirmations")
+    finally:
+        _retry_lock.release()
+
+
+@app.after_request
+def _schedule_retry(response):
+    global _next_retry
+    if (not app.testing and os.environ.get("RETRY_CONFIRMATIONS") == "1" and time.monotonic() >= _next_retry
+            and _retry_lock.acquire(blocking=False)):
+        _next_retry = time.monotonic() + 60
+        try:
+            threading.Thread(target=_retry_confirmation, daemon=True).start()
+        except RuntimeError:
+            _retry_lock.release()
+            app.logger.exception("Could not schedule confirmation retry")
+    return response
+
+
 @app.route("/subscribe", methods=["POST"])
 def subscribe():
     email = (request.form.get("email") or "").strip().lower()
@@ -410,10 +466,8 @@ def subscribe():
 
     bot = _looks_automated(request.form)
     if bot:
-        app.logger.info("subscribe rejected (%s): %s", bot, email)
-        # Same wording as success — don't teach a bot which check caught it.
-        return jsonify({"ok": True, "message":
-                        "Check your email to confirm your subscription."})
+        app.logger.info("subscribe rejected (%s)", bot)
+        return jsonify(error="Please reload the page and try again."), 400
 
     # Rate-limit before generating a token / sending mail: max 5 attempts per IP
     # per hour, and per address max 2 verification emails/hour and 5/day.
@@ -436,17 +490,7 @@ def subscribe():
     token = secrets.token_urlsafe(32)
     db.add_subscriber(email, subfields, token)
 
-    # Send verification email (subject to the daily quota backstop)
-    if _rate_limiter.allow("verify_sends_day", _VERIFY_SEND_CAP_PER_DAY, 86400):
-        try:
-            from notify import send_verification_email
-            send_verification_email(email, token)
-        except Exception:
-            pass  # Email may fail on server (no SMTP creds) — subscriber is still saved
-    else:
-        app.logger.warning("daily verification-send cap reached; skipped %s", email)
-
-    return jsonify({"ok": True, "message": "Check your email to confirm your subscription. (Check your spam folder if you don't see it, and add updates@philreviews.org to your contacts.)"})
+    return _confirmation_response(token, "subscription")
 
 
 @app.route("/verify", methods=["GET", "POST"])
@@ -466,10 +510,12 @@ def verify():
         abort(404)
     if request.method == "GET":
         if not db.pending_token_exists(token, "subscriber"):
+            if db.already_confirmed(token, "subscriber"):
+                return render_template("subscribe_ok.html", action="verified")
             abort(404)
         return render_template("confirm.html", token=token, kind="subscription",
                                action_url=url_for("verify"))
-    if db.verify_subscriber(token):
+    if db.verify_subscriber(token) or db.already_confirmed(token, "subscriber"):
         return render_template("subscribe_ok.html", action="verified")
     abort(404)
 
@@ -496,8 +542,8 @@ def follow():
 
     bot = _looks_automated(request.form)
     if bot:
-        app.logger.info("follow rejected (%s): %s", bot, email)
-        return jsonify({"ok": True, "message": "Check your email to confirm this alert."})
+        app.logger.info("follow rejected (%s)", bot)
+        return jsonify(error="Please reload the page and try again."), 400
 
     ip = _client_ip()
     if not _rate_limiter.allow(f"fol_ip:{ip}", 10, 3600):
@@ -515,28 +561,14 @@ def follow():
         book = result["book"]
         author = " ".join(filter(None, (book["author_first"], book["author_last"])))
         value = book["title"] + (f" by {author}" if author else "")
-        status = db.add_follow(email, ftype, value, token, book_slug=slug)
         what = f"reviews of {value}"
     else:
-        status = db.add_follow(email, ftype, value, token)
         what = (f"reviews of “{value}” (title match only)" if ftype == "book"
                 else f"new reviews of books by {value}")
+    status = db.add_follow(email, ftype, value, token, book_slug=slug, description=what)
     if status == "exists":
         return jsonify({"ok": True, "message": f"You're already following {what}."})
-    if status == "active":
-        return jsonify({"ok": True, "message":
-            f"Done — you'll get an email when we index {what}."})
-    if _rate_limiter.allow("verify_sends_day", _VERIFY_SEND_CAP_PER_DAY, 86400):
-        try:
-            from notify import send_follow_verification_email
-            send_follow_verification_email(email, token, what)
-        except Exception:
-            pass
-    else:
-        app.logger.warning("daily verification-send cap reached; skipped follow %s", email)
-    return jsonify({"ok": True, "message":
-        "Check your email to confirm this alert. (Check spam if you don't see "
-        "it, and add updates@philreviews.org to your contacts.)"})
+    return _confirmation_response(token, "alert")
 
 
 @app.route("/follow/verify", methods=["GET", "POST"])
@@ -548,10 +580,12 @@ def follow_verify():
         abort(404)
     if request.method == "GET":
         if not db.pending_token_exists(token, "follow"):
+            if db.already_confirmed(token, "follow"):
+                return render_template("subscribe_ok.html", action="follow_verified")
             abort(404)
         return render_template("confirm.html", token=token, kind="alert",
                                action_url=url_for("follow_verify"))
-    if db.verify_follow(token):
+    if db.verify_follow(token) or db.already_confirmed(token, "follow"):
         return render_template("subscribe_ok.html", action="follow_verified")
     abort(404)
 

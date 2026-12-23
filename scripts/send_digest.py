@@ -2,7 +2,7 @@
 """
 Send weekly digest emails to verified subscribers.
 
-Queries reviews with publication_date in the last 14 days, groups by
+Reads newly indexed entries from the verified release, groups by
 subscriber preferences (subfield filters), and sends personalized digests.
 
 Usage:
@@ -12,96 +12,70 @@ Usage:
 
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import db
 from notify import send_email, FROM_PUBLIC, BASE_URL
-from scraper_base import setup_logging
+from scraper_base import setup_logging, notify_failure
+from scripts import mail_delivery as delivery
 
 log = setup_logging("send_digest", os.path.join(ROOT, "scripts", "send_digest.log"))
 
-SUBFIELD_NAMES = {
-    "ethics": "Ethics & Moral Philosophy",
-    "applied-ethics": "Applied & Professional Ethics",
-    "political": "Political & Social Philosophy",
-    "legal": "Philosophy of Law",
-    "epistemology": "Epistemology & Philosophy of Mind",
-    "metaphysics": "Metaphysics & Logic",
-    "science": "Philosophy of Science",
-    "aesthetics": "Aesthetics & Philosophy of Art",
-    "religion": "Philosophy of Religion & Theology",
-    "history": "History of Philosophy",
-    "ancient": "Ancient & Medieval Philosophy",
-    "modern": "Early Modern Philosophy",
-    "continental": "Continental & Phenomenological",
-    "feminist": "Feminist Philosophy",
-    "non-western": "Non-Western & Comparative",
-}
-
 
 def _get_subscribers_from_fly():
-    """Fetch verified subscribers from the Fly.io subscribers DB.
+    return delivery.fetch_verified("digest")
 
-    Returns a list on success, or None if the fetch FAILED. The distinction
-    matters: on 2026-08-03 the `fly ssh console` call timed out at 30s, this
-    returned [], and main() read that as "no subscribers" and exited 0 — the
-    weekly digest silently never went out and nothing alerted. `fly ssh` has
-    to bring up a session against a possibly-cold machine, so 30s was simply
-    too tight; it now retries with a generous timeout and reports failure.
-    """
-    import subprocess, json, time
-    script = (
-        "import sqlite3, json; "
-        "c=sqlite3.connect('/data/subscribers.db'); "
-        "c.row_factory=sqlite3.Row; "
-        "rows=c.execute('SELECT id,email,token,subfields FROM subscribers WHERE verified=1').fetchall(); "
-        "print(json.dumps([dict(r) for r in rows]))"
-    )
-    last_err = None
-    for attempt in (1, 2, 3):
+
+def _sections(reviews, label_all=False):
+    """Show issue dates independently of when PhilReviews added each entry."""
+    today = date.today()
+    recent, older, upcoming, unknown = {}, {}, {}, {}
+    for row in reviews:
+        raw = (row.get("publication_date") or "").strip()
+        label = raw[:4] if raw[:4].isdigit() else ""
         try:
-            result = subprocess.run(
-                ["fly", "ssh", "console", "-a", "philreviews", "-C",
-                 f'python3 -c "{script}"'],
-                capture_output=True, text=True, timeout=120,
-            )
-            if result.returncode == 0 and result.stdout.strip():
-                # tolerate SSH banner noise before the JSON payload
-                for line in reversed(result.stdout.strip().splitlines()):
-                    line = line.strip()
-                    if line.startswith("["):
-                        return json.loads(line)
-            last_err = (result.stderr or result.stdout or "empty response").strip()[:200]
-        except Exception as e:
-            last_err = str(e)[:200]
-        log.warning(f"Subscriber fetch attempt {attempt}/3 failed: {last_err}")
-        if attempt < 3:
-            time.sleep(15)
-    log.error(f"Could not fetch subscribers from Fly.io after 3 attempts: {last_err}")
-    return None
+            day = date.fromisoformat(raw)
+        except ValueError:
+            # Only put a partial date in a category when it is unambiguous.
+            if raw.endswith("-00"):
+                raw = raw[:-3]
+            if len(raw) == 7 and raw[4] == "-" and raw[5:].isdigit() and 1 <= int(raw[5:]) <= 12:
+                label = raw
+            current = today.isoformat()[:len(label)]
+            category = (unknown if not label or label == current else
+                        upcoming if label > current else older)
+        else:
+            label = day.isoformat()
+            category = upcoming if day > today else older if day < today - timedelta(days=30) else recent
+        journal = row.get("publication_source") or "Unknown journal"
+        category.setdefault(journal, []).append((row, label))
+    for title, journals in (("Recent issues", recent), ("Earlier issues", older),
+                            ("Future issue dates", upcoming), ("Other additions", unknown)):
+        for index, journal in enumerate(sorted(journals)):
+            yield title if index == 0 or label_all else None, journal, journals[journal]
 
 
-def get_recent_reviews(days=14):
-    """Get reviews with publication_date in the last N days."""
-    cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
-    import sqlite3
-    conn = sqlite3.connect(db.DB_PATH)
-    conn.row_factory = sqlite3.Row
-    rows = conn.execute(
-        """SELECT book_title, book_author_first_name, book_author_last_name,
-                  reviewer_first_name, reviewer_last_name,
-                  publication_source, review_link, doi,
-                  subfield_primary, subfield_secondary, publication_date
-           FROM reviews
-           WHERE publication_date >= ?
-           ORDER BY publication_date DESC, id DESC""",
-        (cutoff,),
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+# A bulk import can index thousands of old reviews in a week (14,419 in one
+# week of November 2026). Name the newest few and count the rest.
+MAX_OLDER = 50
+
+
+def _cap_older(reviews):
+    """Return (reviews to list, how many older ones are only counted)."""
+    recent = {r["id"] for title, _, entries in _sections(reviews, label_all=True)
+              if title in ("Recent issues", "Future issue dates") for r, _ in entries}
+    older = [r for r in reviews if r["id"] not in recent]
+    older.sort(key=lambda r: ((r.get("publication_date") or ""), r["id"]), reverse=True)
+    keep = recent | {r["id"] for r in older[:MAX_OLDER]}
+    return [r for r in reviews if r["id"] in keep], max(0, len(older) - MAX_OLDER)
+
+
+def _omitted_line(omitted):
+    return (f"We also added {omitted:,} older review{'s' if omitted != 1 else ''} "
+            "not listed here. You can find them by searching the site.")
 
 
 def filter_for_subscriber(reviews, subfields_str):
@@ -116,12 +90,14 @@ def filter_for_subscriber(reviews, subfields_str):
     ]
 
 
-def get_digest_question():
+def get_digest_question(conn, dry_run=False):
     """This Monday's approved Question of the Week, or None.
 
     The question goes in only if its page is already live: the email links to
     the answer, and a link that 404s is worse than no question."""
-    q = db.get_question_for_digest(datetime.now().date().isoformat())
+    q = db._question_row(conn.execute(
+        f"SELECT {db._Q_COLS} FROM weekly_questions WHERE status='approved' AND week_of=?",
+        (date.today().isoformat(),)).fetchone())
     if not q:
         log.info("No approved Question of the Week for today.")
         return None
@@ -133,6 +109,8 @@ def get_digest_question():
         ok = False
     if not ok:
         log.error(f"Question {q['id']} is approved but {url} is not live; leaving it out.")
+        if dry_run:
+            return None
         try:
             send_email("[PhilReviews] Question of the Week left out of the digest",
                        f"Question {q['id']} is approved for today, but {url} did not load, "
@@ -152,26 +130,22 @@ def _question_text(q):
     return lines
 
 
-def format_digest(reviews, token, question=None):
+def format_digest(reviews, token, question=None, omitted=0):
     """Format a plain-text digest email."""
     lines = [
         "PhilReviews Weekly Digest",
         f"{datetime.now():%B %d, %Y}",
         "",
     ] + _question_text(question) + [
-        f"{len(reviews)} new review{'s' if len(reviews) != 1 else ''} published this week:",
+        f"{len(reviews) + omitted:,} newly indexed review{'s' if len(reviews) + omitted != 1 else ''}",
         "",
     ]
 
-    # Group by journal
-    by_journal = {}
-    for r in reviews:
-        j = r.get("publication_source", "Unknown")
-        by_journal.setdefault(j, []).append(r)
-
-    for journal in sorted(by_journal.keys()):
+    for section, journal, entries in _sections(reviews):
+        if section:
+            lines.extend([section.upper(), ""])
         lines.append(f"--- {journal} ---")
-        for r in by_journal[journal]:
+        for r, issue in entries:
             title = r.get("book_title", "?")
             author = " ".join(filter(None, [
                 r.get("book_author_first_name", ""),
@@ -190,11 +164,13 @@ def format_digest(reviews, token, question=None):
                 entry += f" by {author}"
             if reviewer:
                 entry += f" (rev. {reviewer})"
-            lines.append(entry)
+            lines.append(entry + (f" [{issue}]" if issue else ""))
             if link:
                 lines.append(f"    {link}")
         lines.append("")
 
+    if omitted:
+        lines.extend([_omitted_line(omitted), ""])
     lines.extend([
         "---",
         f"Browse all reviews: {BASE_URL}",
@@ -233,7 +209,7 @@ def _question_html(q, navy, rule, grey):
 """
 
 
-def format_digest_html(reviews, token, question=None):
+def format_digest_html(reviews, token, question=None, omitted=0):
     """Styled HTML version of the digest (sent alongside the plain-text
     fallback). Email-client constraints: inline styles only, no web fonts
     (Georgia/serif approximates the site's Libre Baskerville), single-column
@@ -241,10 +217,6 @@ def format_digest_html(reviews, token, question=None):
     navy = "#1a3a5c"
     rule = "#d7e1ea"
     grey = "#4a5a68"
-
-    by_journal = {}
-    for r in reviews:
-        by_journal.setdefault(r.get("publication_source", "Unknown"), []).append(r)
 
     parts = [f"""\
 <!DOCTYPE html>
@@ -262,17 +234,19 @@ def format_digest_html(reviews, token, question=None):
   </div>
   <div style="border-top:2px solid {navy};margin:14px 0 18px;"></div>
   <p style="font-size:15px;margin:0 0 20px;color:{grey};text-align:center;">
-    {len(reviews)} new review{'s' if len(reviews) != 1 else ''} of philosophy books this week</p>
+    {len(reviews) + omitted:,} newly indexed review{'s' if len(reviews) + omitted != 1 else ''} of philosophy books</p>
 """, _question_html(question, navy, rule, grey)]
 
-    for journal in sorted(by_journal.keys()):
+    for section, journal, entries in _sections(reviews):
+        if section:
+            parts.append(f'<h2 style="color:{navy};font-size:18px;">{section}</h2>')
         parts.append(f"""\
   <div style="font-family:Helvetica,Arial,sans-serif;font-size:12px;color:{navy};
        text-transform:uppercase;letter-spacing:1.5px;font-weight:bold;
        border-bottom:1px solid {rule};padding-bottom:4px;margin:22px 0 10px;">
     {_h(journal)}</div>
 """)
-        for r in by_journal[journal]:
+        for r, issue in entries:
             title = _h(r.get("book_title", "?"))
             author = " ".join(filter(None, [r.get("book_author_first_name", ""),
                                             r.get("book_author_last_name", "")]))
@@ -288,6 +262,8 @@ def format_digest_html(reviews, token, question=None):
                         f'font-size:12.5px;color:{grey};margin-top:2px;">'
                         f'Reviewed{" by " + _h(reviewer) if reviewer else ""}</div>'
                         if reviewer else "")
+            if issue:
+                rev_line += f'<div style="font-size:12px;color:{grey};">{_h(issue)}</div>'
             parts.append(f"""\
   <div style="margin:0 0 12px;">
     <div style="font-size:15.5px;line-height:1.45;">{title_html}{byline}</div>
@@ -295,6 +271,8 @@ def format_digest_html(reviews, token, question=None):
   </div>
 """)
 
+    if omitted:
+        parts.append(f'<p style="font-size:14px;color:{grey};">{_omitted_line(omitted)}</p>')
     parts.append(f"""\
   <div style="border-top:1px solid {rule};margin:26px 0 14px;"></div>
   <div style="text-align:center;font-family:Helvetica,Arial,sans-serif;
@@ -309,75 +287,62 @@ def format_digest_html(reviews, token, question=None):
     return "".join(parts)
 
 
-def main():
-    dry_run = "--dry-run" in sys.argv
-
-    log.info("=" * 50)
-    log.info(f"Weekly digest — {datetime.now():%Y-%m-%d %H:%M}")
-
-    reviews = get_recent_reviews(days=14)
-    log.info(f"Reviews published in last 14 days: {len(reviews)}")
-
-    if not reviews:
-        log.info("No recent reviews — skipping digest.")
-        return
-
-    subscribers = _get_subscribers_from_fly()
-    if subscribers is None:
-        # Infrastructure failure, NOT an empty list — alert instead of exiting 0
-        msg = ("The weekly subscriber digest did NOT go out: the subscriber list "
-               "could not be fetched from Fly.io after 3 attempts.\n\n"
-               f"Reviews ready to send: {len(reviews)}\n"
-               "Log: scripts/send_digest.log\n\n"
-               "Re-run manually once Fly is reachable:\n"
-               "  cd ~/PhilReview && python3 scripts/send_digest.py\n")
-        log.error("Aborting: subscriber fetch failed.")
-        try:
-            send_email("[PhilReviews] ALERT: weekly digest did not send", msg)
-        except Exception:
-            log.exception("Could not send failure alert")
-        sys.exit(1)
-
-    log.info(f"Verified subscribers: {len(subscribers)}")
-    if not subscribers:
-        log.info("No verified subscribers — nothing to send.")
-        return
-
-    question = get_digest_question()
-    sent = 0
-
-    for sub in subscribers:
-        filtered = filter_for_subscriber(reviews, sub["subfields"])
-        if not filtered:
-            log.info(f"  {sub['email']}: 0 matching reviews, skipping")
-            continue
-
-        body = format_digest(filtered, sub["token"], question)
-        html = format_digest_html(filtered, sub["token"], question)
-        subfield_label = sub["subfields"] if sub["subfields"] != "all" else "all subfields"
-        subject = f"[PhilReviews] {len(filtered)} new review{'s' if len(filtered) != 1 else ''} this week"
-
-        if dry_run:
-            log.info(f"  [DRY RUN] {sub['email']}: {len(filtered)} reviews ({subfield_label})")
-        else:
-            ok = send_email(subject, body, to=sub["email"], from_addr=FROM_PUBLIC,
-                            html_body=html)
-            if ok:
+def run_digest(dry_run=False):
+    with delivery.batch("digest", dry_run) as batch, delivery.published_catalog() as catalog:
+        if batch.lower is None:
+            # One-time bootstrap. Persist before fetching so a delayed retry
+            # never shifts the start forward and loses eligible entries.
+            lower = catalog.execute("SELECT coalesce(max(id),0) FROM reviews "
+                                    "WHERE created_at < ?", (batch.cutoff,)).fetchone()[0]
+            batch.advance(lower)
+        reviews = delivery.additions(catalog, batch.lower)
+        if not reviews:
+            log.info("No new entries for this digest")
+            return 0
+        recipients = _get_subscribers_from_fly()
+        if recipients is None:
+            raise RuntimeError("Subscriber fetch failed")
+        question = get_digest_question(catalog, dry_run) if recipients else None
+        sent = failed = 0
+        for sub in recipients:
+            email = sub["email"]
+            seen = batch.sent(email)
+            items = [r for r in filter_for_subscriber(reviews, sub["subfields"]) if r["id"] not in seen]
+            if not items:
+                continue
+            if dry_run:
+                log.info("Preview: %d matching entries", len(items))
+                continue
+            subject = f"[PhilReviews] {len(items):,} newly indexed review{'s' if len(items) != 1 else ''}"
+            shown, omitted = _cap_older(items)
+            body = format_digest(shown, sub["token"], question, omitted)
+            html = format_digest_html(shown, sub["token"], question, omitted)
+            if send_email(subject, body, to=email, from_addr=FROM_PUBLIC, html_body=html):
+                batch.record(email, [r["id"] for r in items])
                 sent += 1
-                log.info(f"  Sent to {sub['email']}: {len(filtered)} reviews ({subfield_label})")
             else:
-                log.warning(f"  Failed to send to {sub['email']}")
+                failed += 1
+        log.info("Digest: %d additions, %d accepted, %d failed", len(reviews), sent, failed)
+        if failed:
+            raise RuntimeError(f"Digest delivery failed for {failed} recipients. Retry the digest.")
+        batch.advance(reviews[-1]["id"])
+        return sent
 
-    log.info(f"Digest complete: {sent} emails sent")
-    # A run that reaches here having sent nothing to a non-empty subscriber
-    # list is also a failure worth surfacing.
-    if not dry_run and subscribers and sent == 0:
-        try:
-            send_email("[PhilReviews] ALERT: weekly digest sent 0 emails",
-                       f"{len(subscribers)} verified subscribers and {len(reviews)} "
-                       f"reviews, but 0 emails were sent. See scripts/send_digest.log.")
-        except Exception:
-            log.exception("Could not send zero-send alert")
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+    try:
+        run_digest(args.dry_run)
+    except Exception:
+        log.exception("Digest incomplete")
+        if not args.dry_run:
+            msg = "Check scripts/send_digest.log, then rerun python3 scripts/send_digest.py."
+            notify_failure("weekly_digest", msg)
+            send_email("[PhilReviews] Weekly digest incomplete", msg)
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

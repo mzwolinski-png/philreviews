@@ -4,7 +4,7 @@ Send per-book / per-author alert emails to followers.
 
 Runs in the weekly pipeline after the DB sync: fetches verified follows from
 the Fly.io subscribers DB (same fly-ssh path as send_digest), matches them
-against reviews added locally since the run's start marker, and sends one
+against newly published catalog additions, and sends one
 email per follower listing all their hits. Quiet weeks send nothing.
 
 Matching (uses db.norm_follow_value — diacritic-stripped lowercase alnum):
@@ -16,11 +16,10 @@ Matching (uses db.norm_follow_value — diacritic-stripped lowercase alnum):
   other at a word boundary (handles subtitle-present/absent variants).
 """
 
-import json
+from contextlib import closing
 import logging
 import os
 import sqlite3
-import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -28,31 +27,13 @@ sys.path.insert(0, ROOT)
 
 import db
 from notify import send_follow_alert
+from scripts import mail_delivery as delivery
 
 log = logging.getLogger("follow_alerts")
 
 
 def _get_follows_from_fly():
-    try:
-        script = (
-            "import sqlite3, json; "
-            "c=sqlite3.connect('/data/subscribers.db'); "
-            "c.row_factory=sqlite3.Row; "
-            "rows=c.execute('SELECT email,follow_type,follow_value,norm_value,token "
-            "FROM follows WHERE verified=1').fetchall(); "
-            "print(json.dumps([dict(r) for r in rows]))"
-        )
-        result = subprocess.run(
-            ["fly", "ssh", "console", "-a", "philreviews", "-C",
-             f'python3 -c "{script}"'],
-            capture_output=True, text=True, timeout=30,
-        )
-        if result.returncode == 0 and result.stdout.strip():
-            # last line guards against ssh banner noise
-            return json.loads(result.stdout.strip().splitlines()[-1])
-    except Exception as e:
-        log.warning(f"Failed to fetch follows from Fly.io: {e}")
-    return []
+    return delivery.fetch_verified("follow")
 
 
 def _title_matches(norm_follow: str, norm_title: str) -> bool:
@@ -79,6 +60,8 @@ def match_follows(follows, reviews, redirects=None):
     for f in follows:
         hits = []
         for r in reviews:
+            if (r.get("created_at") or "") < (f.get("created_at") or ""):
+                continue
             author = " ".join(filter(None, [r.get("book_author_first_name"),
                                             r.get("book_author_last_name")]))
             if f["follow_type"] == "book":
@@ -95,6 +78,7 @@ def match_follows(follows, reviews, redirects=None):
                     f"https://doi.org/{r['doi']}" if r.get("doi") else
                     "https://philreviews.org")
                 hits.append({
+                    "id": r.get("id"),
                     "book_title": r.get("book_title", ""),
                     "book_author": author,
                     "reviewer": " ".join(filter(None, [r.get("reviewer_first_name"),
@@ -112,43 +96,57 @@ def match_follows(follows, reviews, redirects=None):
     return per_email
 
 
-def send_follow_alerts(since_utc: str, dry_run: bool = False) -> dict:
-    """Match follows against reviews created since `since_utc`; send alerts.
-    Returns {'follows': n, 'emails_sent': n, 'matches': n}."""
-    follows = _get_follows_from_fly()
-    if not follows:
-        log.info("No verified follows — skipping alerts.")
-        return {"follows": 0, "emails_sent": 0, "matches": 0}
+def _unsent(matches, seen):
+    """Keep the unsubscribe links for overlapping alerts but list each review once."""
+    pending, ids = [], set()
+    for match in matches:
+        rows = [r for r in match["reviews"] if r["id"] not in seen]
+        if rows:
+            pending.append(dict(match, reviews=[r for r in rows if r["id"] not in ids]))
+            ids.update(r["id"] for r in rows)
+    return pending, ids
 
-    conn = sqlite3.connect(db.DB_PATH)
-    conn.row_factory = sqlite3.Row
-    reviews = [dict(r) for r in conn.execute(
-        """SELECT book_title, book_author_first_name, book_author_last_name,
-                  reviewer_first_name, reviewer_last_name, publication_source,
-                  review_link, doi, b.slug AS book_slug
-           FROM reviews LEFT JOIN books b USING(book_key)
-           WHERE created_at >= ? AND coalesce(entry_type,'') != 'symposium'""",
-        (since_utc,)).fetchall()]
-    redirects = dict(conn.execute("SELECT old_slug, new_slug FROM book_slug_redirects"))
-    conn.close()
 
-    per_email = match_follows(follows, reviews, redirects)
-    sent = 0
-    total = sum(len(m["reviews"]) for ms in per_email.values() for m in ms)
-    for email, matches in per_email.items():
-        if dry_run:
-            log.info(f"[dry-run] would alert {email}: "
-                     f"{sum(len(m['reviews']) for m in matches)} match(es)")
-            continue
-        if send_follow_alert(email, matches):
-            sent += 1
-    log.info(f"Follow alerts: {len(follows)} follows, {total} matches, "
-             f"{sent} emails sent{' (dry run)' if dry_run else ''}")
-    return {"follows": len(follows), "emails_sent": sent, "matches": total}
+def send_follow_alerts(since_utc=None, dry_run=False):
+    """An explicit date is for local previews only. Real sends use the durable cursor."""
+    if since_utc and not dry_run:
+        raise ValueError("Use the published checkpoint for delivery")
+    catalog = closing(db.open_catalog()) if since_utc else delivery.published_catalog()
+    with delivery.batch("follow", dry_run) as batch, catalog as conn:
+        conn.row_factory = sqlite3.Row
+        if batch.lower is None:
+            if not since_utc:
+                raise RuntimeError("Run the updated weekly job to initialize follow delivery")
+            batch.advance(0)
+        rows = delivery.additions(conn, batch.lower, since_utc)
+        reviews = [r for r in rows if r.get("entry_type") != "symposium"]
+        redirects = dict(conn.execute("SELECT old_slug,new_slug FROM book_slug_redirects"))
+        follows = _get_follows_from_fly() if reviews else []
+        if follows is None:
+            raise RuntimeError("Follow fetch failed")
+        sent = total = failed = 0
+        for email, matches in match_follows(follows, reviews, redirects).items():
+            pending, ids = _unsent(matches, batch.sent(email))
+            total += len(ids)
+            if not ids or dry_run:
+                continue
+            if send_follow_alert(email, pending):
+                batch.record(email, ids)
+                sent += 1
+            else:
+                failed += 1
+        if failed:
+            raise RuntimeError(f"Follow delivery failed for {failed} recipients. Retry alerts.")
+        if rows and not since_utc:
+            batch.advance(rows[-1]["id"])
+        return {"follows": len(follows), "emails_sent": sent, "matches": total}
 
 
 if __name__ == "__main__":
+    import argparse
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    since = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") \
-        else "1970-01-01"
-    print(send_follow_alerts(since, dry_run="--apply" not in sys.argv))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("since", nargs="?", help="local preview only, UTC")
+    parser.add_argument("--apply", action="store_true", help="send outstanding published alerts")
+    args = parser.parse_args()
+    print(send_follow_alerts(args.since, dry_run=not args.apply))

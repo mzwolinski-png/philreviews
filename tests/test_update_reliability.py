@@ -76,6 +76,26 @@ class Checkpoints(unittest.TestCase):
         self.assertEqual(update.load_state(), self.initial)
         self.assertTrue(self.mail.call_args.args[1]["errors"])
 
+    def test_follow_backlog_waits_for_success_and_retries_on_quiet_run(self):
+        update.mail_delivery.prepare_follows()
+        db.insert_review(dict(book_title="Ethics II", review_link="second"))
+        with db._connect() as conn:
+            conn.execute("DELETE FROM reviews WHERE id=1")
+        with mock.patch.object(update, "run_ndpr", return_value={"new": 0}), \
+                mock.patch("send_follow_alerts.send_follow_alerts") as send, \
+                mock.patch.object(update, "notify_failure") as warn:
+            self.sync.return_value = False
+            with self.assertRaises(SystemExit):
+                self.run_job("--ndpr")
+            send.assert_not_called()
+            self.sync.return_value = True
+            send.side_effect = [RuntimeError("temporary failure"), {"emails_sent": 1}]
+            with self.assertRaises(SystemExit):
+                self.run_job("--ndpr")
+            self.assertEqual(warn.call_args.args[0], "follow_alerts")
+            self.run_job("--ndpr")
+            self.assertEqual(send.call_count, 2)
+
     def test_dry_run_does_not_advance_or_publish(self):
         self.get.side_effect = [self.page(), self.page()]
         with mock.patch.object(sys, "argv", ["update.py", "--crossref", "--dry-run"]):

@@ -33,3 +33,6 @@ springer_backfill/
 backups/
 
 scripts/weekly_state.json.lock
+
+# Local delivery history, never part of a catalog or deployment
+mail_delivery.db*

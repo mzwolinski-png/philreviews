@@ -4,6 +4,7 @@ primary_region = 'lax'
 [build]
 
 [env]
+  RETRY_CONFIRMATIONS = "1"
   DB_PATH = '/data/reviews.db'
 
 [mounts]

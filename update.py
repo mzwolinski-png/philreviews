@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import db
 from deploy import WEEKLY_STATE, sync_to_fly
+from scripts import mail_delivery
 from notify import send_run_summary
 from scraper_base import setup_logging, notify_failure
 
@@ -524,6 +525,7 @@ def _run_update():
     before = count_reviews()
     retry_checks = bool(state.get("checks_pending_since"))
     if not args.dry_run:
+        before_id, alert_cursor = mail_delivery.prepare_follows()
         # Other publishers must not ship a partial ingest or skip a failed check.
         state.setdefault("checks_pending_since", from_date)
         save_state(state)
@@ -761,7 +763,11 @@ def _run_update():
     # A retry may insert zero rows, even when the previous run never
     # finished its checks. Preserve the original lower bound in that case.
     checks_ok = True
-    if not args.dry_run and (net_new > 0 or retry_checks):
+    added = False
+    if not args.dry_run:
+        with closing(db.open_catalog()) as conn:
+            added = bool(conn.execute("SELECT 1 FROM reviews WHERE id>? LIMIT 1", (before_id,)).fetchone())
+    if not args.dry_run and (added or net_new > 0 or retry_checks):
         check_from = state["checks_pending_since"]
         # Classify
         try:
@@ -1146,15 +1152,16 @@ def _run_update():
 
     # Note: subscriber digest runs separately on Monday 8 AM via LaunchAgent
 
-    # Per-book / per-author follow alerts: match this run's new entries
-    # against verified follows and email the followers. Runs after the sync
-    # so alert links point at live data. Quiet weeks send nothing.
-    if sync_ok and net_new > 0:
+    # A batch with removals can have additions even at zero net growth.
+    # Check the persistent boundary too, so a quiet run retries failed sends.
+    if sync_ok and (added or before_id > alert_cursor):
         try:
             from send_follow_alerts import send_follow_alerts
-            send_follow_alerts(since_utc=start_utc)
+            log.info("Follow alerts: %s", send_follow_alerts())
         except Exception:
-            log.exception("Follow alerts failed")
+            log.exception("Follow alerts incomplete")
+            notify_failure("follow_alerts", "Retry python3 scripts/send_follow_alerts.py --apply")
+            raise SystemExit(1)
 
     if not args.dry_run and not sync_ok:
         raise SystemExit(1)

@@ -24,7 +24,7 @@ FROM_PUBLIC = "PhilReviews <updates@philreviews.org>"  # subscriber-facing email
 
 def send_email(subject: str, body: str, to: str = None, from_addr: str = None,
                content_type: str = "plain", html_body: str = None):
-    """Send an email. Fails silently with a log warning.
+    """Return True on SMTP acceptance. Log failures without recipient data.
 
     When html_body is given, sends multipart/alternative (plain `body` as
     fallback + the HTML part) — clients that render HTML show the styled
@@ -51,23 +51,22 @@ def send_email(subject: str, body: str, to: str = None, from_addr: str = None,
     msg["From"] = from_addr
     msg["To"] = to
 
-    try:
-        if use_resend:
-            with smtplib.SMTP_SSL("smtp.resend.com", 465, timeout=30) as smtp:
-                smtp.login("resend", RESEND_API_KEY)
-                smtp.send_message(msg)
-        else:
-            if not GMAIL_APP_PASSWORD:
-                log.warning("GMAIL_APP_PASSWORD not set — skipping email notification")
-                return False
-            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
-                smtp.login(GMAIL_USER, GMAIL_APP_PASSWORD)
-                smtp.send_message(msg)
-        log.info(f"Email sent{' via Resend' if use_resend else ''}: {subject}")
-        return True
-    except Exception as e:
-        log.warning(f"Email failed: {e}")
+    if not use_resend and not GMAIL_APP_PASSWORD:
+        log.warning("GMAIL_APP_PASSWORD not set — skipping email notification")
         return False
+    accepted = False
+    host = "smtp.resend.com" if use_resend else "smtp.gmail.com"
+    try:
+        with smtplib.SMTP_SSL(host, 465, timeout=30) as smtp:
+            smtp.login("resend" if use_resend else GMAIL_USER,
+                       RESEND_API_KEY if use_resend else GMAIL_APP_PASSWORD)
+            accepted = not smtp.send_message(msg)
+    except Exception as exc:
+        # QUIT can fail after DATA has already been accepted. Retrying that
+        # message would duplicate it. The exception may contain an address.
+        log.warning("SMTP %s failed (%s)", "close" if accepted else "delivery",
+                    type(exc).__name__)
+    return accepted
 
 
 BASE_URL = "https://philreviews.org"
@@ -114,7 +113,7 @@ def send_follow_alert(email: str, matches: list):
     n = sum(len(m["reviews"]) for m in matches)
     if n == 1:
         r = matches[0]["reviews"][0]
-        subject = f"New review of {r['book_title']}"
+        subject = "New review of " + " ".join((r.get("book_title") or "").split())
     else:
         subject = f"{n} new reviews of books you follow"
     lines = ["New reviews matching your PhilReviews alerts:", ""]

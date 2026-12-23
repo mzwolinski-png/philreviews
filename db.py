@@ -249,6 +249,22 @@ CREATE TABLE IF NOT EXISTS follows (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(email, follow_type, norm_value)
 );
+-- Existing subscriptions and their unsubscribe links stay live until confirmation.
+CREATE TABLE IF NOT EXISTS confirmations (
+    kind TEXT NOT NULL, target INTEGER NOT NULL,
+    token TEXT UNIQUE NOT NULL, issued_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    preferences TEXT, description TEXT, attempts INTEGER NOT NULL DEFAULT 0,
+    retry_at TEXT DEFAULT CURRENT_TIMESTAMP, status TEXT NOT NULL DEFAULT 'pending',
+    PRIMARY KEY(kind, target)
+);
+CREATE INDEX IF NOT EXISTS confirmation_retry ON confirmations(retry_at);
+CREATE TABLE IF NOT EXISTS confirmation_attempts (
+    attempted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TRIGGER IF NOT EXISTS cancel_subscription_change AFTER DELETE ON subscribers
+BEGIN DELETE FROM confirmations WHERE kind='subscriber' AND target=old.id; END;
+CREATE TRIGGER IF NOT EXISTS cancel_pending_follow AFTER DELETE ON follows
+BEGIN DELETE FROM confirmations WHERE kind='follow' AND target=old.id; END;
 """
 
 
@@ -1110,34 +1126,22 @@ def get_verified_subscriber_count() -> int:
 
 
 def add_subscriber(email: str, subfields: str, token: str) -> bool:
-    """Add a new subscriber. Returns True if created, False if email already exists."""
-    with _sub_connect() as conn:
-        try:
-            conn.execute(
-                "INSERT INTO subscribers (email, subfields, token) VALUES (?, ?, ?)",
-                (email.lower().strip(), subfields, token),
-            )
-            return True
-        except sqlite3.IntegrityError:
-            # Email already exists — update preferences and re-send verification
-            conn.execute(
-                "UPDATE subscribers SET subfields = ?, token = ?, verified = 0 WHERE email = ?",
-                (subfields, token, email.lower().strip()),
-            )
-            return True
+    """Stage a new signup or preference change. Never revoke a confirmed signup."""
+    email = email.lower().strip()
+    with closing(_sub_connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("""
+            INSERT INTO subscribers(email, subfields, token) VALUES(?,?,?)
+            ON CONFLICT(email) DO UPDATE SET subfields=excluded.subfields,token=excluded.token
+            WHERE subscribers.verified=0""", (email, subfields, token))
+        conn.execute("""
+            INSERT OR REPLACE INTO confirmations(kind,target,token,preferences)
+            SELECT 'subscriber',id,?,? FROM subscribers WHERE email=?""", (token, subfields, email))
+    return True
 
 
 def verify_subscriber(token: str) -> bool:
-    """Mark a subscriber as verified if the token is valid and the signup is no
-    more than 14 days old. Returns True if a row was verified. (Unsubscribe
-    still works on the same token indefinitely — only verification expires.)"""
-    with _sub_connect() as conn:
-        cur = conn.execute(
-            "UPDATE subscribers SET verified = 1 "
-            "WHERE token = ? AND created_at >= datetime('now', '-14 days')",
-            (token,),
-        )
-        return cur.rowcount > 0
+    return _confirm(token, "subscriber")
 
 
 def unsubscribe(token: str) -> bool:
@@ -1170,55 +1174,118 @@ def norm_follow_value(s: str) -> str:
     return re.sub(r'\s+', ' ', s).strip()
 
 
-def add_follow(email: str, follow_type: str, value: str, token: str, *, book_slug=None) -> str:
-    """Register a follow (book title or author). Returns one of:
-    'active'  — the email already has a verified subscription/follow, so the
-                new follow is live immediately;
-    'pending' — new email, verification required (send them the token link);
-    'exists'  — this exact follow is already registered for this email."""
+def add_follow(email: str, follow_type: str, value: str, token: str, *,
+               book_slug=None, description=None) -> str:
+    """Only confirm the requested alert. Reissuing replaces its pending token."""
     email = email.lower().strip()
-    # The legacy normalizer can never emit a colon. Keep old alerts intact.
     norm = "slug:" + book_slug if follow_type == "book" and book_slug else norm_follow_value(value)
-    with _sub_connect() as conn:
-        dup = conn.execute(
-            "SELECT verified FROM follows WHERE email=? AND follow_type=? AND norm_value=?",
-            (email, follow_type, norm)).fetchone()
-        if dup:
-            return 'exists' if dup[0] else 'pending'
-        known = conn.execute(
-            "SELECT 1 FROM subscribers WHERE email=? AND verified=1 "
-            "UNION SELECT 1 FROM follows WHERE email=? AND verified=1",
-            (email, email)).fetchone()
-        conn.execute(
-            "INSERT INTO follows (email, follow_type, follow_value, norm_value, token, verified) "
-            "VALUES (?,?,?,?,?,?)",
-            (email, follow_type, value.strip(), norm, token, 1 if known else 0))
-        return 'active' if known else 'pending'
+    with closing(_sub_connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        key = (email, follow_type, norm)
+        row = conn.execute(
+            "SELECT id, verified FROM follows WHERE email=? AND follow_type=? AND norm_value=?",
+            key).fetchone()
+        if row:
+            target, verified = row
+            if verified:
+                return 'exists'
+            conn.execute("UPDATE follows SET token=?,follow_value=? WHERE id=?",
+                         (token, value.strip(), target))
+        else:
+            target = conn.execute(
+                "INSERT INTO follows (email,follow_type,norm_value,follow_value,token) "
+                "VALUES (?,?,?,?,?)", (*key, value.strip(), token)).lastrowid
+        conn.execute("INSERT OR REPLACE INTO confirmations(kind,target,token,description) "
+                     "VALUES('follow',?,?,?)", (target, token, description or value.strip()))
+        return 'pending'
+
+
+def _pending(conn, token, kind):
+    table = {"subscriber": "subscribers", "follow": "follows"}[kind]
+    # A pre-upgrade, unverified signup has no queue row. Preserve only its
+    # remaining original lifetime. A verified unsubscribe token is never proof.
+    return conn.execute(f"""
+        SELECT s.id, c.preferences FROM confirmations c JOIN {table} s ON s.id=c.target
+        WHERE c.kind=? AND c.token=? AND c.issued_at >= datetime('now','-14 days')
+        AND c.status!='confirmed'
+        UNION ALL
+        SELECT s.id,NULL FROM {table} s WHERE s.token=? AND s.verified=0
+        AND s.created_at >= datetime('now','-14 days')
+        AND NOT EXISTS(SELECT 1 FROM confirmations WHERE target=s.id AND kind=?)""",
+        (kind, token, token, kind)).fetchone()
 
 
 def pending_token_exists(token: str, kind: str) -> bool:
-    """Does this token match a real, still-unverified signup? Used so the
-    confirm page 404s on bogus tokens instead of rendering a form that can
-    never succeed. kind is 'subscriber' or 'follow'."""
-    table = "subscribers" if kind == "subscriber" else "follows"
-    with _sub_connect() as conn:
-        row = conn.execute(
-            f"SELECT 1 FROM {table} WHERE token = ? "
-            f"AND created_at >= datetime('now', '-14 days')", (token,)).fetchone()
-        return row is not None
+    with closing(_sub_connect()) as conn:
+        return _pending(conn, token, kind) is not None
+
+
+def _confirm(token, kind):
+    with closing(_sub_connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = _pending(conn, token, kind)
+        if not row:
+            return False
+        target, preferences = row
+        if kind == "subscriber":
+            conn.execute("UPDATE subscribers SET verified=1,subfields=coalesce(?,subfields) "
+                         "WHERE id=?", (preferences, target))
+        else:
+            conn.execute("UPDATE follows SET verified=1 WHERE id=?", (target,))
+        # Kept, not deleted, so a second click on the link can say it worked.
+        conn.execute("UPDATE confirmations SET status='confirmed',retry_at=NULL "
+                     "WHERE kind=? AND target=?", (kind, target))
+        return True
+
+
+def already_confirmed(token, kind):
+    """A reader reopening or double-clicking a used link. Changes nothing."""
+    table = {"subscriber": "subscribers", "follow": "follows"}[kind]
+    with closing(_sub_connect()) as conn:
+        return conn.execute(f"""
+            SELECT 1 FROM confirmations WHERE kind=? AND token=? AND status='confirmed'
+            UNION ALL SELECT 1 FROM {table} WHERE token=? AND verified=1""",
+            (kind, token, token)).fetchone() is not None
 
 
 def verify_follow(token: str) -> bool:
-    """Verify the follow with this token — and any other pending follows the
-    same address registered (one click confirms the address)."""
-    with _sub_connect() as conn:
-        row = conn.execute(
-            "SELECT email FROM follows WHERE token=? "
-            "AND created_at >= datetime('now', '-14 days')", (token,)).fetchone()
-        if not row:
-            return False
-        conn.execute("UPDATE follows SET verified=1 WHERE email=?", (row[0],))
-        return True
+    return _confirm(token, "follow")
+
+
+def claim_confirmation(cap, token=None):
+    """Lease one due request. A crash leaves it eligible after ten minutes."""
+    with closing(_sub_connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM confirmation_attempts WHERE attempted_at < datetime('now','-1 day')")
+        row = conn.execute("""
+            SELECT c.kind, c.token, coalesce(s.email,f.email), c.description
+            FROM confirmations c
+            LEFT JOIN subscribers s ON c.kind='subscriber' AND s.id=c.target
+            LEFT JOIN follows f ON c.kind='follow' AND f.id=c.target
+            WHERE c.retry_at <= CURRENT_TIMESTAMP AND c.attempts < 3
+              AND c.issued_at >= datetime('now','-14 days')
+              AND ((? IS NULL AND c.retry_at <= datetime('now','-1 minute')) OR c.token=?)
+            ORDER BY c.retry_at LIMIT 1""", (token, token)).fetchone()
+        if not row or not row[2]:
+            return None
+        if conn.execute("SELECT count(*) FROM confirmation_attempts").fetchone()[0] >= cap:
+            conn.execute("UPDATE confirmations SET status='deferred', retry_at=datetime('now','+1 hour') "
+                         "WHERE token=?", (row[1],))
+            return None
+        conn.execute("INSERT INTO confirmation_attempts DEFAULT VALUES")
+        conn.execute("UPDATE confirmations SET attempts=attempts+1,status='sending',"
+                     "retry_at=datetime('now','+10 minutes') WHERE token=?", (row[1],))
+        return row
+
+
+def finish_confirmation(token, sent):
+    with closing(_sub_connect()) as conn, conn:
+        conn.execute("""
+            UPDATE confirmations SET status=CASE WHEN status='confirmed' THEN status ELSE ? END,
+              retry_at=CASE WHEN status='confirmed' OR ? OR attempts>=3 THEN NULL
+                            WHEN attempts=1 THEN datetime('now','+10 minutes')
+                            ELSE datetime('now','+1 hour') END
+            WHERE token=?""", ("sent" if sent else "failed", sent, token))
 
 
 def unfollow(token: str) -> bool:
