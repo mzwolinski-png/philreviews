@@ -1156,36 +1156,42 @@ def _fts_escape(q: str, partial: bool = True) -> str:
     return " ".join(escaped)
 
 
-def get_journal_reviews(journal_name, page=1, per_page=50):
-    """Return reviews for a specific journal with pagination and year stats."""
+def get_journal_reviews(journal_name, page=1, per_page=50, first=None, last=None):
+    """A journal's entries, newest first, optionally only those of some years."""
     conn = _get_read_conn()
-    total = conn.execute(
-        "SELECT COUNT(*) FROM reviews WHERE publication_source = ?",
-        (journal_name,)
-    ).fetchone()[0]
-    if total == 0:
-        return None
+    where, params = "publication_source = ?", [journal_name]
+    if first is not None or last is not None:
+        where += " AND publication_date >= ? AND publication_date < ?"
+        params += [f"{first or 1:04d}", f"{(last or 9998) + 1:04d}"]
+    total = conn.execute(f"SELECT COUNT(*) FROM reviews WHERE {where}", params).fetchone()[0]
     total_pages = max(1, (total + per_page - 1) // per_page)
     page = max(1, min(page, total_pages))
-    offset = (page - 1) * per_page
-    rows = conn.execute(
-        "SELECT * FROM reviews WHERE publication_source = ? "
-        "ORDER BY publication_date DESC, id DESC LIMIT ? OFFSET ?",
-        (journal_name, per_page, offset)
-    ).fetchall()
-    year_row = conn.execute(
-        "SELECT MIN(CAST(SUBSTR(publication_date,1,4) AS INTEGER)), "
-        "MAX(CAST(SUBSTR(publication_date,1,4) AS INTEGER)) "
-        "FROM reviews WHERE publication_source = ? "
-        "AND LENGTH(publication_date) >= 4",
-        (journal_name,)
-    ).fetchone()
-    return {
-        "reviews": [dict(r) for r in rows],
-        "total": total, "page": page, "per_page": per_page,
-        "total_pages": total_pages,
-        "min_year": year_row[0] or 0, "max_year": year_row[1] or 0,
-    }
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(f"SELECT * FROM reviews WHERE {where} ORDER BY publication_date DESC, id DESC LIMIT ? OFFSET ?",
+                        (*params, per_page, (page - 1) * per_page)).fetchall()
+    return {"reviews": [dict(r) for r in rows], "total": total, "page": page, "total_pages": total_pages}
+
+
+def journal_years(journal_name):
+    """What we hold from a journal by year, or None for a journal we do not have.
+
+    {"reviews", "contributions", "undated", "years": {1974: (reviews, contributions)}}
+    """
+    def run():
+        out = {"reviews": 0, "contributions": 0, "undated": 0, "years": {}}
+        for year, n, c in _get_read_conn().execute("""
+                SELECT substr(publication_date, 1, 4), count(*),
+                       sum(entry_type = 'symposium' AND coalesce(symposium_group, '') != '')
+                FROM reviews WHERE publication_source = ? GROUP BY 1""", (journal_name,)):
+            c = c or 0
+            out["reviews"] += n - c
+            out["contributions"] += c
+            if year and re.fullmatch(r"(?:1[6-9]|20)\d\d", year):
+                out["years"][int(year)] = (n - c, c)
+            else:
+                out["undated"] += n
+        return out if out["reviews"] + out["contributions"] else None
+    return _hourly(("journal years", journal_name), run)
 
 
 def get_subfield_reviews(subfield_code, page=1, per_page=50):

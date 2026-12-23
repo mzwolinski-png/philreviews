@@ -5,21 +5,22 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ journal_name | strip_the }} — Philosophy Book Reviews{% if page > 1 %} · Page {{ page }}{% endif %} | PhilReviews</title>
-    <meta name="description" content="{{ "{:,}".format(total) }} philosophy book reviews published in {{ journal_name }}, {{ min_year }}–{{ max_year }}. Searchable index on PhilReviews.">
-    <link rel="canonical" href="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}{% if page > 1 %}?page={{ page }}{% endif %}">
+    <meta name="description" content="{{ counts }} of philosophy books in {{ journal_name }}{% if years %}, {{ years }}{% endif %}. Searchable index on PhilReviews.">
+    <link rel="canonical" href="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}{% if page > 1 and not chosen %}?page={{ page }}{% endif %}">
+    {% if chosen %}<meta name="robots" content="noindex, follow">{% else %}
     {% if page > 1 %}<link rel="prev" href="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}{% if page > 2 %}?page={{ page - 1 }}{% endif %}">{% endif %}
-    {% if page < total_pages %}<link rel="next" href="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}?page={{ page + 1 }}">{% endif %}
+    {% if page < total_pages %}<link rel="next" href="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}?page={{ page + 1 }}">{% endif %}{% endif %}
     <link rel="alternate" type="application/rss+xml" title="New reviews" href="{{ url_for('feed_journal', name=journal_name) }}">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <meta property="og:type" content="website">
     <meta property="og:title" content="{{ journal_name | strip_the }} — Book Reviews">
-    <meta property="og:description" content="{{ "{:,}".format(total) }} philosophy book reviews from {{ journal_name }}.">
+    <meta property="og:description" content="{{ counts }} from {{ journal_name }}.">
     <meta property="og:url" content="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}{% if page > 1 %}?page={{ page }}{% endif %}">
     <meta property="og:image" content="https://philreviews.org/static/og-image.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='people1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='coverage1') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
     <script type="application/ld+json">
     {
@@ -27,7 +28,7 @@
         "@type": "CollectionPage",
         "name": "Philosophy Book Reviews from {{ journal_name }}",
         "url": "{{ BASE_URL }}/journal/{{ journal_name | url_encode }}{% if page > 1 %}?page={{ page }}{% endif %}",
-        "description": "{{ "{:,}".format(total) }} philosophy book reviews published in {{ journal_name }} ({{ min_year }}–{{ max_year }}).",
+        "description": "{{ counts }} of philosophy books in {{ journal_name }}{% if years %} ({{ years }}){% endif %}.",
         "isPartOf": {
             "@type": "WebSite",
             "name": "PhilReviews",
@@ -44,10 +45,40 @@
     <nav class="breadcrumb"><a href="/">Home</a> &rsaquo; <a href="/journals">Journals</a> &rsaquo; {{ journal_name | strip_the }}</nav>
 
     <h1 class="page-title">{{ journal_name }}</h1>
-    <p class="page-stats">{{ "{:,}".format(total) }} reviews &middot; {{ min_year }}&ndash;{{ max_year }}</p>
+    <p class="page-stats">{{ counts }}{% if years %} &middot; {{ years }}{% if coverage.mostly %}, mostly since {{ coverage.mostly }}{% endif %}{% else %} &middot; dates not recorded{% endif %}</p>
 
     <p class="page-cta"><a href="/#j={{ journal_id }}" class="quick-action-btn">Search reviews from {{ journal_name | strip_the }}</a> <a class="feed-link" href="{{ url_for('feed_journal', name=journal_name) }}">RSS feed</a>{% if symposia %} <a class="feed-link" href="{{ url_for('symposia_index', journal=journal_name) }}">{{ symposia }} book symposi{{ "um" if symposia == 1 else "a" }}</a>{% endif %}</p>
 
+    {% if coverage and coverage.span > 1 %}
+    <section class="coverage" aria-label="What we have indexed, by year">
+        <p class="coverage-readout" id="coverage-readout" aria-live="off">Entries indexed by year. The tallest bar is {{ coverage.top }}.</p>
+        <div class="coverage-plot{% if coverage.span > 90 %} dense{% endif %}" aria-hidden="true">
+            {% for b in coverage.bars %}<a tabindex="-1" href="?from={{ b.year }}&amp;to={{ b.year }}" data-label="{{ b.label }}"{% if chosen and (not first or b.year >= first) and (not last or b.year <= last) %} class="on"{% endif %}><i style="height:{{ b.height }}%"></i></a>{% endfor %}
+        </div>
+        <div class="coverage-axis" aria-hidden="true">{% for y, x in coverage.ticks %}<span style="left:calc(1rem + (100% - 2rem) * {{ x / 100 }})">{{ y }}</span>{% endfor %}</div>
+        {% if coverage.decades | length > 1 %}
+        <nav class="chips" aria-label="Decade">
+            <a href="/journal/{{ journal_name | url_encode }}"{% if not chosen %} aria-current="page"{% endif %}>All years</a>
+            {% for d, n in coverage.decades %}<a href="?from={{ d }}&amp;to={{ d + 9 }}"{% if first == d and last == d + 9 %} aria-current="page"{% endif %}>{{ d }}s <span class="n">{{ "{:,}".format(n) }}</span></a>
+            {% endfor %}
+        </nav>
+        {% endif %}
+        <p class="muted">This shows what PhilReviews has indexed, not everything the journal published.{% if coverage.empty > coverage.span / 4 %} We have nothing for {{ coverage.empty }} of these {{ coverage.span }} years.{% endif %}{% if undated %} {{ "{:,}".format(undated) }} {{ "entry has" if undated == 1 else "entries have" }} no recorded date and {{ "is" if undated == 1 else "are" }} not in the chart.{% endif %}</p>
+        <details><summary>Counts by year</summary>
+            <table class="seo-table counts"><thead><tr><th scope="col">Year</th><th scope="col">Reviews</th><th scope="col">Symposium contributions</th></tr></thead><tbody>
+            {% for b in coverage.bars | reverse if b.height %}<tr><td><a href="?from={{ b.year }}&amp;to={{ b.year }}">{{ b.year }}</a></td><td>{{ b.reviews }}</td><td>{{ b.contributions }}</td></tr>
+            {% endfor %}</tbody></table>
+        </details>
+    </section>
+    {% elif not coverage %}
+    <p class="muted">We don&rsquo;t have publication dates for this source, so its entries aren&rsquo;t in date order.</p>
+    {% endif %}
+
+    {% if chosen %}
+    <p class="coverage-chosen" role="status"><strong>{% if first and last and first != last %}{{ first }}–{{ last }}{% elif first and last %}{{ first }}{% elif first %}From {{ first }}{% else %}To {{ last }}{% endif %}</strong>: {{ "{:,}".format(total) }} {{ "entry" if total == 1 else "entries" }} &middot; <a href="/journal/{{ journal_name | url_encode }}">Show all years</a></p>
+    {% endif %}
+
+    {% if reviews %}
     <div class="table-wrap">
         <table class="seo-table review-table">
             <thead>
@@ -70,23 +101,26 @@
             </tbody>
         </table>
     </div>
+    {% else %}
+    <p>Nothing indexed for these years.</p>
+    {% endif %}
 
     {% if total_pages > 1 %}
     <div class="server-pagination">
         {% if page > 1 %}
-        <a href="?page={{ page - 1 }}" class="page-btn">&laquo; Prev</a>
+        <a href="{{ page_url(page - 1) }}" class="page-btn">&laquo; Prev</a>
         {% endif %}
         {% for p in range(1, total_pages + 1) %}
             {% if p == page %}
             <span class="page-btn active">{{ p }}</span>
             {% elif p <= 3 or p > total_pages - 3 or (p >= page - 2 and p <= page + 2) %}
-            <a href="?page={{ p }}" class="page-btn">{{ p }}</a>
+            <a href="{{ page_url(p) }}" class="page-btn">{{ p }}</a>
             {% elif p == 4 or p == total_pages - 3 %}
             <span class="page-btn ellipsis">&hellip;</span>
             {% endif %}
         {% endfor %}
         {% if page < total_pages %}
-        <a href="?page={{ page + 1 }}" class="page-btn">Next &raquo;</a>
+        <a href="{{ page_url(page + 1) }}" class="page-btn">Next &raquo;</a>
         {% endif %}
     </div>
     {% endif %}
@@ -95,5 +129,17 @@
 {% include 'footer.html' %}
 
 {% include 'theme_toggle.html' %}
+<script>
+(function () {
+    var plot = document.querySelector(".coverage-plot"), out = document.getElementById("coverage-readout");
+    if (!plot) return;
+    var rest = out.textContent;
+    plot.addEventListener("pointerover", function (e) {
+        var bar = e.target.closest("a");
+        if (bar) out.textContent = bar.dataset.label;
+    });
+    plot.addEventListener("pointerleave", function () { out.textContent = rest; });
+})();
+</script>
 </body>
 </html>

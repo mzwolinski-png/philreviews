@@ -757,6 +757,7 @@ def _run_update():
     tier1_removed_items = []
     stale_sources = []
     undecided_sources = []
+    coverage_lines = []
     silent_crossref = []
     initials_expanded = None
     reconcile_report_path = None
@@ -886,6 +887,13 @@ def _run_update():
                 log.info(f"Source health: {len(undecided_sources)} source(s) awaiting a live/ceased decision")
         except Exception:
             log.exception("Source health check failed")
+
+        # Holes, sharp falls and recent reviews we did not pick up.
+        try:
+            import coverage_gaps
+            coverage_lines = coverage_gaps.lines(coverage_gaps.record(coverage_gaps.find()))
+        except Exception:
+            log.exception("Coverage check failed")
 
         # LLM auto-fix: repair suspect entries (garbled title/author fields
         # the deterministic pass missed) before sync + report, so the admin
@@ -1154,6 +1162,8 @@ def _run_update():
                     "renamed or ceased? Fix in journals.CROSSREF_NAMES, or mark ceased:")
                 for sc in silent_crossref[:15]:
                     health_lines.append(f"  {sc['source']} (searched as \"{sc['crossref_name']}\")")
+            if coverage_lines:
+                health_lines += ["", *coverage_lines]
             if undecided_sources:
                 health_lines.append("")
                 health_lines.append(

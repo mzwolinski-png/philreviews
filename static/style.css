@@ -1678,3 +1678,28 @@ th[data-sort] button { color: inherit; text-align: left; font: inherit; width: 1
 .similar { font-size: 0.92rem; }
 .review-table .reviewer a { color: var(--brand); text-decoration: none; }
 .review-table .reviewer a:hover { text-decoration: underline; }
+
+/* Journal coverage by year */
+.coverage { margin: 1.2rem 0 1.6rem; }
+.coverage-readout { margin: 0 0 0.4rem; font: 0.88rem var(--ui); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.coverage-plot { display: flex; align-items: stretch; height: 104px; border-bottom: 1px solid var(--line-strong); }
+.coverage-plot a { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; padding: 0 1px; }
+.coverage-plot.dense a { padding: 0 0.5px; }
+.coverage-plot i { display: block; width: 100%; max-width: 24px; margin: 0 auto; background: var(--brand); border-radius: 2px 2px 0 0; }
+.coverage-plot a:hover { background: var(--line-grey); }
+.coverage-plot:has(.on) a:not(.on) i { opacity: 0.35; }
+.coverage-axis { overflow: hidden; margin: 0 -1rem; padding: 0; position: relative; height: 1.3rem; font: 0.75rem var(--mono, monospace); color: var(--ink-4); }
+.coverage-axis span { white-space: nowrap; position: absolute; top: 0.25rem; transform: translateX(-50%); }
+.coverage .chips .n { opacity: 0.75; font-variant-numeric: tabular-nums; }
+.coverage .muted { margin: 0.5rem 0; color: var(--ink-4); font-size: 0.88rem; }
+.coverage details { font-size: 0.9rem; }
+.coverage summary { cursor: pointer; color: var(--brand); }
+.coverage .counts { width: auto; margin-top: 0.5rem; }
+.coverage .counts td, .coverage .counts th { padding: 0.25rem 1.2rem 0.25rem 0.5rem; font-variant-numeric: tabular-nums; }
+.coverage-chosen { margin: 0 0 0.8rem; }
+.coverage-chosen a { color: var(--brand); }
+@media (max-width: 768px) {
+  .coverage-plot a, .coverage-plot.dense a { padding: 0; }
+  .coverage nav.chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 0.45rem; }
+  .coverage nav.chips a { white-space: nowrap; padding: 0.4rem 0.7rem; }
+}

@@ -821,22 +821,57 @@ def unfollow():
 
 # --- SEO pages ---
 
+def journal_coverage(held):
+    """The years a journal page draws, and what to say about them."""
+    years = held["years"]
+    if not years:
+        return None
+    lo, hi = min(years), max(years)
+    span = hi - lo + 1
+    top = max(sum(v) for v in years.values())
+    bars = [{"year": y, "reviews": years.get(y, (0, 0))[0], "contributions": years.get(y, (0, 0))[1],
+             "height": round(100 * sum(years.get(y, (0, 0))) / top, 1),
+             "label": f"{y}: " + (count_label(sum(years[y]), years[y][1]) if y in years else "nothing indexed")}
+            for y in range(lo, hi + 1)]
+    decades = Counter()
+    for y, v in years.items():
+        decades[y // 10 * 10] += sum(v)
+    # A few stray early entries make a span look like coverage it is not.
+    dated, running, mostly = sum(map(sum, years.values())), 0, lo
+    for y in sorted(years):
+        running += sum(years[y])
+        if running > dated * 0.05:
+            mostly = y
+            break
+    step = next(s for s in (1, 2, 5, 10, 20, 50) if span / s <= 9)
+    return {"bars": bars, "top": top, "first": lo, "last": hi, "decades": sorted(decades.items()),
+            "ticks": [(y, round(100 * (y - lo + 0.5) / span, 2)) for y in range(lo, hi + 1) if y % step == 0],
+            "tick_gap": step, "mostly": mostly if mostly - lo > 15 else None,
+            "empty": span - len(years), "span": span}
+
+
 @app.route("/journal/<path:name>")
 def journal_page(name):
-    page = max(1, request.args.get("page", 1, type=int))
-    result = db.get_journal_reviews(name, page=page, per_page=50)
-    if result is None:
+    held = db.journal_years(name)
+    if held is None:
         abort(404)
-    reviews = with_book_links(result["reviews"])
+    first, last = request.args.get("from", type=int), request.args.get("to", type=int)
+    if first is not None or last is not None:
+        first, last = (max(1, min(y, 9998)) if y is not None else None for y in (first, last))
+    chosen = {k: v for k, v in (("from", first), ("to", last)) if v is not None}
+    result = db.get_journal_reviews(name, page=max(1, request.args.get("page", 1, type=int)),
+                                    per_page=50, first=first, last=last)
+    coverage = journal_coverage(held)
     resp = make_response(render_template(
         "journal.html",
         journal_name=name, journal_id=db.journal_id(name), symposia=_symposium_count(journal=name),
-        reviews=reviews,
-        total=result["total"],
-        page=result["page"],
-        total_pages=result["total_pages"],
-        min_year=result["min_year"],
-        max_year=result["max_year"],
+        reviews=with_book_links(result["reviews"]), coverage=coverage, undated=held["undated"],
+        counts=count_label(held["reviews"] + held["contributions"], held["contributions"]),
+        years=f"{coverage['first']}–{coverage['last']}" if coverage and coverage["span"] > 1 else
+              str(coverage["first"]) if coverage else "",
+        first=first, last=last, chosen=chosen, total=result["total"],
+        page=result["page"], total_pages=result["total_pages"],
+        page_url=lambda n: "?" + urlencode({**chosen, "page": n}),
     ))
     resp.headers["Cache-Control"] = "public, max-age=3600"
     return resp
