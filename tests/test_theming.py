@@ -12,6 +12,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import app as appmod
+from tests.catalog_fixture import use_catalog as setUpModule
 
 CSS = open(os.path.join(ROOT, "static", "style.css")).read()
 
@@ -44,6 +45,7 @@ def _contrast(a, b):
     la, lb = lum(a), lum(b)
     hi, lo = max(la, lb), min(la, lb)
     return (hi + 0.05) / (lo + 0.05)
+
 
 
 class Tokens(unittest.TestCase):
@@ -124,7 +126,7 @@ class Toggle(unittest.TestCase):
         appmod._rate_limiter._hits.clear()
 
     def test_every_page_carries_the_toggle_and_the_no_flash_script(self):
-        for url in ("/", "/journals", "/subfields", "/changelog",
+        for url in ("/", "/questions", "/about", "/journals", "/subfields", "/changelog",
                     "/journal/Mind", "/subfield/ethics", "/search?q=kant"):
             with self.subTest(url=url):
                 html = self.c.get(url).get_data(as_text=True)

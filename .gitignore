@@ -36,3 +36,16 @@ scripts/weekly_state.json.lock
 
 # Local delivery history, never part of a catalog or deployment
 mail_delivery.db*
+
+# Private local copies, env variants, keys and SQLite rollback files
+.env.*
+!.env.example
+*.db
+*.db-*
+*.db.gz
+*.sqlite
+*.sqlite3
+*.sqlite*-*
+*.fernet
+*.key
+.venv*/

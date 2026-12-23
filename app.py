@@ -2,11 +2,12 @@ import json
 import os
 import re
 import secrets
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import threading
 import time
 from collections import defaultdict, deque
-from urllib.parse import quote, quote_plus
+from contextlib import closing
+from urllib.parse import quote, quote_plus, urlsplit
 
 from flask import Flask, render_template, request, jsonify, make_response, abort, redirect, url_for
 from markupsafe import escape
@@ -300,6 +301,29 @@ def with_book_links(rows):
     return out
 
 
+def review_page(result):
+    """Use the same public fields, book links and symposium peers in HTML and JSON."""
+    reviews = with_book_links(result["reviews"])
+
+    groups = {r["symposium_group"] for r in reviews
+              if r["type"] == "symposium" and r["symposium_group"]}
+    contributions = {g: normalize_rows(rows)
+                     for g, rows in db.get_symposium_peers_batch(groups).items()}
+    for rev in reviews:
+        group = rev["symposium_group"]
+        if rev["type"] == "symposium" and group in contributions:
+            rev["peers"] = [p for p in contributions[group] if p["id"] != rev["id"]]
+
+    return {
+        "reviews": reviews,
+        "total": result["total"],
+        "page": result["page"],
+        "per_page": result["per_page"],
+        "total_pages": result["total_pages"],
+        **({"review_total": result["review_total"]} if "review_total" in result else {}),
+    }
+
+
 # --- Main pages ---
 
 @app.route("/")
@@ -308,14 +332,14 @@ def index():
     # Server-render the first page of recent reviews so the homepage has
     # crawlable, no-JS-usable content (the JS re-renders on load).
     result = db.search_reviews(sort="date", sort_dir="desc", page=1, per_page=25)
-    initial_reviews = with_book_links(result["reviews"])
+    initial = review_page(result)
     return render_template(
         "index.html",
         total=meta["total"],
         journal_count=len(meta["journals"]),
         min_year=meta["min_year"],
         max_year=meta["max_year"],
-        initial_reviews=initial_reviews,
+        initial_reviews=initial["reviews"], initial_page=initial,
         question=_with_week_label(db.get_current_question()),
     )
 
@@ -419,8 +443,8 @@ def _send_confirmation(token=None):
             sent = send_verification_email(email, reference)
         else:
             sent = send_follow_verification_email(email, reference, description)
-    except Exception:
-        app.logger.exception("Confirmation delivery failed")
+    except Exception as exc:
+        app.logger.error("Confirmation delivery failed (%s)", type(exc).__name__)
         sent = False
     db.finish_confirmation(reference, bool(sent))
     return bool(sent)
@@ -444,8 +468,8 @@ _next_retry = 0.0
 def _retry_confirmation():
     try:
         _send_confirmation()
-    except Exception:
-        app.logger.exception("Could not process pending confirmations")
+    except Exception as exc:
+        app.logger.error("Could not process pending confirmations (%s)", type(exc).__name__)
     finally:
         _retry_lock.release()
 
@@ -938,25 +962,7 @@ def api_reviews():
         sort=sort, sort_dir=sort_dir, page=page, per_page=per_page,
     )
 
-    reviews = with_book_links(result["reviews"])
-
-    groups = {r["symposium_group"] for r in reviews
-              if r["type"] == "symposium" and r["symposium_group"]}
-    contributions = {g: normalize_rows(rows)
-                     for g, rows in db.get_symposium_peers_batch(groups).items()}
-    for rev in reviews:
-        group = rev["symposium_group"]
-        if rev["type"] == "symposium" and group in contributions:
-            rev["peers"] = [p for p in contributions[group] if p["id"] != rev["id"]]
-
-    resp = jsonify({
-        "reviews": reviews,
-        "total": result["total"],
-        "page": result["page"],
-        "per_page": result["per_page"],
-        "total_pages": result["total_pages"],
-        **({"review_total": result["review_total"]} if grouped else {}),
-    })
+    resp = jsonify(review_page(result))
     resp.headers["Cache-Control"] = "no-cache"
     return resp
 
@@ -1029,6 +1035,26 @@ CSP_DB_PATH = os.environ.get(
     "CSP_DB_PATH", os.path.join(os.path.dirname(db.SUBSCRIBERS_DB_PATH), "csp_reports.db"))
 
 
+def _report_location(raw):
+    """Exclude query strings, fragments, user info and inline payloads."""
+    if not isinstance(raw, str):
+        return ""
+    if raw in {"inline", "eval", "wasm-eval", "data", "blob", "self"}:
+        return raw
+    try:
+        url = urlsplit(raw)
+        if url.scheme in {"https", "http"} and url.hostname:
+            return f"{url.scheme}://{url.hostname}{url.path}"[:300]
+    except ValueError:
+        pass
+    return "other"
+
+
+def _report_directive(raw):
+    value = str(raw or "").split()
+    return value[0] if value and re.fullmatch(r"[a-zA-Z0-9-]{1,64}", value[0]) else ""
+
+
 def _csp_store(blocked, directive, document):
     """Record one violation, keeping a count per distinct (directive, blocked)."""
     import sqlite3
@@ -1040,7 +1066,9 @@ def _csp_store(blocked, directive, document):
             first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
             sample_document TEXT,
             PRIMARY KEY (directive, blocked))""")
-        now = datetime.utcnow().isoformat(timespec="seconds")
+        now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+        conn.execute("DELETE FROM csp_violations WHERE last_seen < "
+                     "strftime('%Y-%m-%dT%H:%M:%S','now','-30 days')")
         conn.execute("""INSERT INTO csp_violations
               (directive, blocked, hits, first_seen, last_seen, sample_document)
               VALUES (?,?,1,?,?,?)
@@ -1064,14 +1092,12 @@ def csp_report():
     try:
         payload = request.get_json(force=True, silent=True) or {}
         report = payload.get("csp-report", payload)
-        blocked = str(report.get("blocked-uri") or "")[:300]
-        directive = str(report.get("violated-directive") or "")[:100]
-        document = str(report.get("document-uri") or "")[:300]
-        app.logger.warning("CSP violation: blocked=%s directive=%s on %s",
-                           blocked, directive, document)
-        _csp_store(blocked, directive, document)
-    except Exception:
-        app.logger.exception("could not record CSP violation")
+        if isinstance(report, dict) and report.get("violated-directive"):
+            _csp_store(_report_location(report.get("blocked-uri")),
+                       _report_directive(report.get("violated-directive")),
+                       _report_location(report.get("document-uri")))
+    except Exception as exc:
+        app.logger.error("could not record CSP violation (%s)", type(exc).__name__)
     return "", 204
 
 
@@ -1081,13 +1107,18 @@ def csp_status():
     import sqlite3
     enforcing = _CSP_HEADER == "Content-Security-Policy"
     try:
-        conn = sqlite3.connect(CSP_DB_PATH, timeout=5)
-        conn.row_factory = sqlite3.Row
-        rows = [dict(r) for r in conn.execute(
-            "SELECT * FROM csp_violations ORDER BY hits DESC LIMIT 50")]
-        conn.close()
+        with closing(sqlite3.connect(CSP_DB_PATH, timeout=5)) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = [dict(r) for r in conn.execute(
+                "SELECT * FROM csp_violations WHERE last_seen >= "
+                "strftime('%Y-%m-%dT%H:%M:%S','now','-30 days') ORDER BY hits DESC LIMIT 50")]
     except Exception:
         rows = []
+    # Also scrub reports saved by older releases before returning them.
+    for row in rows:
+        row["sample_document"] = _report_location(row.get("sample_document"))
+        row["blocked"] = _report_location(row.get("blocked"))
+        row["directive"] = _report_directive(row.get("directive"))
     return jsonify({
         "mode": "enforcing" if enforcing else "report-only",
         "distinct_violations": len(rows),

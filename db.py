@@ -354,7 +354,24 @@ def init_fts(conn):
                 old.reviewer_last_name, old.publication_source);
         END;
 
-        CREATE TRIGGER IF NOT EXISTS reviews_au AFTER UPDATE ON reviews BEGIN
+    """)
+    ensure_fts_update_trigger(conn)
+
+
+def ensure_fts_update_trigger(conn):
+    """Upgrade the original all-column trigger atomically, including on existing catalogs."""
+    sql = """
+        CREATE TRIGGER reviews_au AFTER UPDATE OF
+            id, book_title, book_author_first_name, book_author_last_name,
+            reviewer_first_name, reviewer_last_name, publication_source ON reviews
+        WHEN old.id IS NOT new.id
+          OR old.book_title IS NOT new.book_title
+          OR old.book_author_first_name IS NOT new.book_author_first_name
+          OR old.book_author_last_name IS NOT new.book_author_last_name
+          OR old.reviewer_first_name IS NOT new.reviewer_first_name
+          OR old.reviewer_last_name IS NOT new.reviewer_last_name
+          OR old.publication_source IS NOT new.publication_source
+        BEGIN
             INSERT INTO reviews_fts(reviews_fts, rowid, book_title,
                 book_author_first_name, book_author_last_name,
                 reviewer_first_name, reviewer_last_name, publication_source)
@@ -368,12 +385,27 @@ def init_fts(conn):
                 new.book_author_last_name, new.reviewer_first_name,
                 new.reviewer_last_name, new.publication_source);
         END;
-    """)
+    """.strip().rstrip(";")
+    current = conn.execute("SELECT sql FROM sqlite_master WHERE type='trigger' "
+                           "AND name='reviews_au'").fetchone()
+    if current and current[0] == sql:
+        return
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='reviews_fts'").fetchone():
+        raise RuntimeError("Missing full-text index. Run the catalog migration first.")
+    conn.execute("SAVEPOINT upgrade_fts")
+    try:
+        conn.execute("DROP TRIGGER IF EXISTS reviews_au")
+        conn.execute(sql)
+    except Exception:
+        conn.execute("ROLLBACK TO upgrade_fts")
+        raise
+    finally:
+        conn.execute("RELEASE upgrade_fts")
 
 
 def rebuild_fts():
     """Rebuild the FTS index from scratch (use after bulk imports)."""
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         init_fts(conn)
         conn.execute("INSERT INTO reviews_fts(reviews_fts) VALUES('rebuild')")
 
@@ -523,7 +555,7 @@ def insert_review(fields: dict):
     values = [fields.get(c, "") for c in cols]
     placeholders = ", ".join("?" for _ in cols)
     col_names = ", ".join(cols)
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         if _attach_doi_to_placeholder(conn, fields):
             return
         conn.execute(
@@ -543,7 +575,7 @@ def insert_reviews(records: list[dict]):
     placeholders = ", ".join("?" for _ in cols)
     col_names = ", ".join(cols)
     records = [_normalise_doi(r) for r in records]
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         records = [r for r in records if not _attach_doi_to_placeholder(conn, r)]
         rows = [[r.get(c, "") for c in cols] for r in records]
         conn.executemany(
@@ -557,7 +589,7 @@ def doi_exists(doi: str) -> bool:
     as a known false positive."""
     if not doi:
         return False
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         row = conn.execute(
             "SELECT 1 FROM reviews WHERE doi = ? LIMIT 1", (doi.lower(),)
         ).fetchone()
@@ -575,7 +607,7 @@ def exclude_link(url: str, reason: str = "") -> None:
     """Mark a link as rejected, so scrapers skip it from now on."""
     if not url:
         return
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         conn.execute("INSERT OR IGNORE INTO excluded_links (review_link, reason) VALUES (?, ?)",
                      (url, reason))
 
@@ -584,7 +616,7 @@ def review_link_exists(url: str) -> bool:
     """Check whether a review link already exists in the database."""
     if not url:
         return False
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         row = conn.execute(
             "SELECT 1 FROM reviews WHERE review_link = ? LIMIT 1", (url,)
         ).fetchone()
@@ -602,7 +634,7 @@ def review_link_exists(url: str) -> bool:
 
 def get_all_reviews() -> list[dict]:
     """Return every review as a list of dicts."""
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute("SELECT * FROM reviews ORDER BY id DESC").fetchall()
         return [dict(r) for r in rows]
@@ -610,7 +642,7 @@ def get_all_reviews() -> list[dict]:
 
 def get_reviews_missing_authors() -> list[dict]:
     """Return reviews where both author first and last names are empty."""
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             "SELECT * FROM reviews "
@@ -622,7 +654,7 @@ def get_reviews_missing_authors() -> list[dict]:
 
 def update_author(review_link: str, first: str, last: str):
     """Update the book author on a review identified by its link."""
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         conn.execute(
             "UPDATE reviews SET book_author_first_name = ?, book_author_last_name = ? "
             "WHERE review_link = ?",
@@ -1170,7 +1202,7 @@ def _sub_connect():
 
 def get_verified_subscriber_count() -> int:
     """Return the number of verified subscribers."""
-    with _sub_connect() as conn:
+    with closing(_sub_connect()) as conn, conn:
         return conn.execute(
             "SELECT COUNT(*) FROM subscribers WHERE verified = 1"
         ).fetchone()[0]
@@ -1197,7 +1229,7 @@ def verify_subscriber(token: str) -> bool:
 
 def unsubscribe(token: str) -> bool:
     """Remove a subscriber by token. Returns True if found."""
-    with _sub_connect() as conn:
+    with closing(_sub_connect()) as conn, conn:
         cur = conn.execute("DELETE FROM subscribers WHERE token = ?", (token,))
         return cur.rowcount > 0
 
@@ -1341,7 +1373,7 @@ def finish_confirmation(token, sent):
 
 def unfollow(token: str) -> bool:
     """Remove a single follow by its token."""
-    with _sub_connect() as conn:
+    with closing(_sub_connect()) as conn, conn:
         cur = conn.execute("DELETE FROM follows WHERE token=?", (token,))
         return cur.rowcount > 0
 
@@ -1512,7 +1544,7 @@ def count_books(min_reviews: int = 1) -> int:
 
 def update_subscriber_last_sent(subscriber_id: int, date_str: str):
     """Update the last_sent_date for a subscriber."""
-    with _sub_connect() as conn:
+    with closing(_sub_connect()) as conn, conn:
         conn.execute(
             "UPDATE subscribers SET last_sent_date = ? WHERE id = ?",
             (date_str, subscriber_id),
@@ -1581,7 +1613,7 @@ def get_published_questions(today=None):
 
 def get_question_for_digest(day):
     """The question scheduled for this Monday's digest, if one was approved."""
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         r = conn.execute(f"SELECT {_Q_COLS} FROM weekly_questions WHERE status = 'approved' "
                          "AND week_of = ?", (day,)).fetchone()
     return _question_row(r)
@@ -1603,7 +1635,7 @@ def add_hold(review_id, note, suggest="", fix=None):
         raise ValueError(f"not correctable from a hold: {sorted(bad)}")
     if suggest == "fix" and not fix:
         raise ValueError("a suggested fix needs its values")
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         conn.execute("UPDATE review_holds SET resolved = 1 WHERE review_id = ? AND resolved = 0",
                      (review_id,))
         cur = conn.execute(
@@ -1613,7 +1645,7 @@ def add_hold(review_id, note, suggest="", fix=None):
 
 
 def pending_questions():
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         rows = conn.execute(f"SELECT {_Q_COLS} FROM weekly_questions WHERE status = 'pending' "
                             "ORDER BY id").fetchall()
     return [_question_row(r) for r in rows]
@@ -1623,7 +1655,7 @@ def add_question(question, choices, answer, explanation=""):
     import json
     if len(choices) != 4 or not 0 <= answer < 4:
         raise ValueError("a question needs four choices and an answer index 0-3")
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         cur = conn.execute(
             "INSERT INTO weekly_questions (question, choices, answer, explanation) "
             "VALUES (?, ?, ?, ?)", (question, json.dumps(choices), answer, explanation))
@@ -1647,7 +1679,7 @@ def next_free_monday(conn, now=None):
 
 def decide_question(qid, decision, note=""):
     """Approve (schedules it) or reject a pending question."""
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         if decision == "approve":
             conn.execute("UPDATE weekly_questions SET status = 'approved', week_of = ?, note = ? "
                          "WHERE id = ? AND status = 'pending'",

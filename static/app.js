@@ -3,6 +3,7 @@
   "use strict";
 
   let allJournals = [];
+  let sourceRows = null;
   let journalIds = new Map();
   let timer, checkboxTimer, editing = false;
   let selectedJournals = new Set();
@@ -339,12 +340,31 @@
     });
 
     readFromUrl();
-    await fetchAndRender();
+    if (!reuseInitialPage()) await fetchAndRender();
     // The filters and rows above it have just changed the page's height.
     if (window.location.hash === "#subscribe") {
       $("subscribe").scrollIntoView({ behavior: "instant" });
     }
   });
+
+  function reuseInitialPage() {
+    const initial = $("initial-page");
+    if (initial && ["", "#subscribe", "#results"].includes(window.location.hash)) {
+      try {
+        const data = JSON.parse(initial.textContent);
+        if (data.page === 1 && data.per_page === state.perPage && Array.isArray(data.reviews)) {
+          totalReviews = data.total;
+          updateFilterIndicator();
+          settleSort();
+          renderResults(data);
+          return true;
+        }
+      } catch (e) {
+        // Older or truncated HTML can still use the normal API.
+      }
+    }
+    return false;
+  }
 
   function focusResults() {
     els.results.focus({ preventScroll: true });
@@ -361,7 +381,34 @@
     $("source-empty").hidden = count !== 0;
   }
 
+  function buildSourceGrid() {
+    let sourcesHtml = "";
+    sourceRows.forEach((j) => {
+      sourcesHtml += '<button class="source-card" data-journal="' + esc(j.name) + '">' +
+        '<span class="source-name">' + esc(stripThe(j.name)) + '</span>' +
+        '<span class="source-count">' + j.count.toLocaleString() + '</span></button>';
+    });
+    els.sourcesGrid.innerHTML = sourcesHtml;
+
+    els.sourcesGrid.querySelectorAll(".source-card").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        clearFilters();
+        selectedJournals = new Set([btn.dataset.journal]);
+        syncCheckboxes();
+        updateJournalBtnLabel();
+        state.sortKey = "date";
+        state.sortDir = "desc";
+        state.page = 1;
+        syncToUrl();
+        showSources(false, false);
+        fetchAndRender(true);
+      });
+    });
+    sourceRows = null;
+  }
+
   function showSources(show, moveFocus = true) {
+    if (show && sourceRows) buildSourceGrid();
     const button = $("sources-toggle");
     els.sourcePanel.hidden = !show;
     button.setAttribute("aria-expanded", String(show));
@@ -447,30 +494,8 @@
         });
       });
 
-      // Populate sources grid
-      let sourcesHtml = "";
-      data.journals.forEach((j) => {
-        sourcesHtml += '<button class="source-card" data-journal="' + esc(j.name) + '">' +
-          '<span class="source-name">' + esc(stripThe(j.name)) + '</span>' +
-          '<span class="source-count">' + j.count.toLocaleString() + '</span></button>';
-      });
-      els.sourcesGrid.innerHTML = sourcesHtml;
+      sourceRows = data.journals;
       els.sourceTotal.textContent = "(" + data.journals.length + " journals and other sources)";
-
-      els.sourcesGrid.querySelectorAll(".source-card").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          clearFilters();
-          selectedJournals = new Set([btn.dataset.journal]);
-          syncCheckboxes();
-          updateJournalBtnLabel();
-          state.sortKey = "date";
-          state.sortDir = "desc";
-          state.page = 1;
-          syncToUrl();
-          showSources(false, false);
-          fetchAndRender(true);
-        });
-      });
     } catch (e) {
       console.error("Failed to fetch metadata:", e);
       return false;

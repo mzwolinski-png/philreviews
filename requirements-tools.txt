@@ -1,0 +1,4 @@
+-r requirements.txt
+requests==2.32.5
+beautifulsoup4==4.13.5
+PyMuPDF==1.26.5

@@ -15,8 +15,8 @@ const changes = [];
 const location = {pathname: "/", hash: "#journals=Ethics%2C+Place+and+Environment&page=2&per_page=100&type=review&year=1980-2000"};
 function element() {
   return {
-    style: {}, value: "", setAttribute() {}, classList: {toggle() {}, remove() {}, add() {}},
-    querySelectorAll: () => [], querySelector: () => ({}),
+    style: {}, value: "", setAttribute() {}, focus() {}, classList: {toggle() {}, remove() {}, add() {}},
+    querySelectorAll: () => [], querySelector: () => ({classList: {toggle() {}}}),
     addEventListener(name, fn) { this[name] = fn; },
     set textContent(value) { this.innerHTML = String(value); },
     get textContent() { return this.innerHTML; }
@@ -93,6 +93,28 @@ async function run() {
   assert.equal(last().getAll("j").length, 225);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(fields.loading.style.display, "none");
+  // A plain visit should reuse the server page and build Sources only on open.
+  location.hash = "";
+  requests.length = 0;
+  fields["initial-page"] = {textContent: JSON.stringify({
+    reviews: [], page: 1, total: 500, per_page: 25, total_pages: 20
+  })};
+  fields["source-panel"].hidden = true;
+  await listeners.DOMContentLoaded();
+  assert.equal(requests.length, 0);
+  assert.equal(fields["sources-grid"].innerHTML, undefined);
+  fields["sources-toggle"].click();
+  assert.match(fields["sources-grid"].innerHTML, /Ethics, Place and Environment/);
+  fields["sources-toggle"].click();
+  fields["sources-toggle"].click();
+  assert.equal(fields["source-panel"].hidden, false);
+  location.hash = "#q=Rawls";
+  await listeners.DOMContentLoaded();
+  assert.equal(last().get("q"), "Rawls");
+  fields["initial-page"].textContent = "truncated";
+  location.hash = "";
+  await listeners.DOMContentLoaded();
+  assert.equal(requests.length, 2);
   console.log("Search client checks passed");
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

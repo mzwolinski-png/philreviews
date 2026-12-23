@@ -19,6 +19,9 @@ import app as appmod
 import build_books
 
 
+from tests.catalog_fixture import use_catalog as setUpModule
+
+
 class BookKeyIdentity(unittest.TestCase):
     """Identity must never merge two different books."""
 
@@ -239,7 +242,7 @@ class BookPageReach(unittest.TestCase):
         self.assertLess(listed, self.db.count_books(min_reviews=1))
 
     def test_single_review_book_pages_are_not_for_indexing(self):
-        offset = self.db.count_books(min_reviews=2) + 10
+        offset = self.db.count_books(min_reviews=2)
         single = self.db.get_books_for_sitemap(min_reviews=1, limit=1, offset=offset)[0]
         self.assertEqual(single["review_count"], 1)
         html = self.c.get("/book/" + single["slug"]).get_data(as_text=True)
@@ -320,8 +323,7 @@ class MergedBookRedirects(unittest.TestCase):
         import db
         row = db._get_read_conn().execute(
             "SELECT old_slug, new_slug FROM book_slug_redirects LIMIT 1").fetchone()
-        if row is None:
-            self.skipTest("no merged books in this database")
+        self.assertIsNotNone(row)
         r = self.c.get(f"/book/{row[0]}")
         self.assertEqual(r.status_code, 301)
         self.assertTrue(r.headers["Location"].endswith(f"/book/{row[1]}"))

@@ -3,6 +3,7 @@
 # Keeps the 4 most recent backups (~260 MB total at most)
 
 set -euo pipefail
+umask 077
 
 DB_PATH="/Users/mzwolinski/PhilReview/reviews.db"
 BACKUP_DIR="/Users/mzwolinski/My Drive/My Documents/PhilReviews-backups"
@@ -38,3 +39,12 @@ set -e
 
 echo "Backups in $BACKUP_DIR:"
 ls -lh "$BACKUP_DIR"/reviews-*.db.gz 2>/dev/null
+
+# Optional, separate subscription archive. Never copy a local subscribers.db.
+if [[ -n "${PHILREVIEWS_BACKUP_KEY:-}" || -n "${PHILREVIEWS_PRIVATE_DIR:-}" ]]; then
+    : "${PHILREVIEWS_BACKUP_KEY:?Set the owner-only backup key path}"
+    : "${PHILREVIEWS_PRIVATE_DIR:?Set a dedicated backup directory}"
+    "${PHILREVIEWS_BACKUP_PYTHON:-python3}" "$(dirname "$0")/private_backup.py" \
+        --key "$PHILREVIEWS_BACKUP_KEY" backup --app "${FLY_APP:-philreviews}" \
+        "$PHILREVIEWS_PRIVATE_DIR"
+fi

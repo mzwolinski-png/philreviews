@@ -525,6 +525,8 @@ def _run_update():
     before = count_reviews()
     retry_checks = bool(state.get("checks_pending_since"))
     if not args.dry_run:
+        with closing(db._connect()) as conn, conn:
+            db.ensure_fts_update_trigger(conn)
         before_id, alert_cursor = mail_delivery.prepare_follows()
         # Other publishers must not ship a partial ingest or skip a failed check.
         state.setdefault("checks_pending_since", from_date)

@@ -6,6 +6,9 @@ sys.path.insert(0, ROOT)
 import app as appmod
 
 
+from tests.catalog_fixture import use_catalog as setUpModule
+
+
 class SecurityHeaders(unittest.TestCase):
     def setUp(self):
         appmod.app.config["TESTING"] = True
@@ -89,9 +92,13 @@ class CspStatus(unittest.TestCase):
     """Violations must survive log rotation and the weekly DB sync."""
 
     def setUp(self):
-        import tempfile, os
-        self.tmp = tempfile.mkdtemp()
-        appmod.CSP_DB_PATH = os.path.join(self.tmp, "csp_reports.db")
+        import tempfile
+        from unittest.mock import patch
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        store = patch.object(appmod, "CSP_DB_PATH", os.path.join(tmp.name, "csp_reports.db"))
+        store.start()
+        self.addCleanup(store.stop)
         appmod.app.config["TESTING"] = True
         self.c = appmod.app.test_client()
         appmod._rate_limiter._hits.clear()

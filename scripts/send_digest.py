@@ -115,8 +115,8 @@ def get_digest_question(conn, dry_run=False):
             send_email("[PhilReviews] Question of the Week left out of the digest",
                        f"Question {q['id']} is approved for today, but {url} did not load, "
                        "so the digest went without it. Has the app been deployed?")
-        except Exception:
-            log.exception("Could not send question alert")
+        except Exception as exc:
+            log.error("Could not send question alert (%s)", type(exc).__name__)
         return None
     return q
 
@@ -337,6 +337,7 @@ def main():
     try:
         run_digest(args.dry_run)
     except Exception:
+        # send_email never raises with an address in it; the cause is needed here.
         log.exception("Digest incomplete")
         if not args.dry_run:
             msg = "Check scripts/send_digest.log, then rerun python3 scripts/send_digest.py."

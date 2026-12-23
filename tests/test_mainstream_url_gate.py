@@ -12,6 +12,9 @@ sys.path.insert(0, ROOT)
 import mainstream_review_scraper as ms
 
 
+from tests.catalog_fixture import use_catalog as setUpModule
+
+
 class ArticleUrlGate(unittest.TestCase):
     def test_rejects_front_page_and_indexes(self):
         for url in ["https://nybooks.com",

@@ -136,6 +136,7 @@ def _correct_rawls(conn):
 
 
 def _rebuild(conn, verbose):
+    db.ensure_fts_update_trigger(conn)
     _correct_rawls(conn)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_added_id ON reviews(created_at DESC, id DESC)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_books_author ON books("

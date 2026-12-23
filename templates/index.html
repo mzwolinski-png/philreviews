@@ -1,17 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <script>
-    // Applied before paint: without this a dark-mode reader sees a white flash.
-    (function () {
-      try {
-        var t = localStorage.getItem("pr-theme");
-        if (t === "dark" || t === "light") {
-          document.documentElement.setAttribute("data-theme", t);
-        }
-      } catch (e) {}
-    })();
-    </script>
+    {% include 'theme_start.html' %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PhilReviews</title>
@@ -360,40 +350,11 @@ document.querySelector('.subfield-checkboxes').addEventListener('change', functi
 });
 </script>
 
-<footer class="site-footer">
-    PhilReviews &mdash; built by <a href="https://mzwolinski.com" target="_blank" rel="noopener">Matt Zwolinski</a> &middot; <a href="mailto:mzwolinski@sandiego.edu">Contact</a> &middot; <a href="/changelog">Update Log</a>
-    <br><small>&copy; 2026 Matt Zwolinski. PhilReviews is a bibliographic index. All review content is hosted by the original publishers.</small></footer>
+{% include 'footer.html' %}
 
-<script src="{{ url_for('static', filename='app.js', v='reading3') }}"></script>
+<script type="application/json" id="initial-page">{{ initial_page | tojson }}</script>
+<script src="{{ url_for('static', filename='app.js', v='performance1') }}"></script>
 
-<script>
-// Cycles light -> dark -> system. "System" removes the attribute so the
-// prefers-color-scheme media query takes over again.
-(function () {
-    var btn = document.getElementById("theme-toggle");
-    if (!btn) return;
-    var root = document.documentElement;
-    function current() {
-        return root.getAttribute("data-theme") || "system";
-    }
-    function label() {
-        var c = current();
-        btn.setAttribute("title", "Theme: " + c + " (click to change)");
-        btn.dataset.theme = c;
-    }
-    btn.addEventListener("click", function () {
-        var next = { system: "light", light: "dark", dark: "system" }[current()];
-        if (next === "system") {
-            root.removeAttribute("data-theme");
-            try { localStorage.removeItem("pr-theme"); } catch (e) {}
-        } else {
-            root.setAttribute("data-theme", next);
-            try { localStorage.setItem("pr-theme", next); } catch (e) {}
-        }
-        label();
-    });
-    label();
-})();
-</script>
+{% include 'theme_toggle.html' %}
 </body>
 </html>

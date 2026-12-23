@@ -21,6 +21,9 @@ import pi_import  # noqa: E402
 DB_LINK = "https://research.ebsco.com/plink/abc"
 
 
+from tests.catalog_fixture import use_catalog as setUpModule
+
+
 class CitationText(unittest.TestCase):
     def cite(self, date="1971-06-01", **kw):
         base = {"volume": "", "issue": "", "page_start": "", "page_end": ""}
@@ -116,7 +119,7 @@ class Lookup(unittest.TestCase):
 
 
 class Pages(unittest.TestCase):
-    """Against the working database: no page may print a database link."""
+    """Database links stay private across all public pages."""
 
     @classmethod
     def setUpClass(cls):
@@ -131,8 +134,7 @@ class Pages(unittest.TestCase):
         cls.client = appmod.app.test_client()
 
     def setUp(self):
-        if not self.row:
-            self.skipTest("no database-linked review in this database")
+        self.assertIsNotNone(self.row)
 
     def test_book_page_prints_the_citation_not_the_link(self):
         page = self.client.get("/book/" + self.row[0]).get_data(as_text=True)

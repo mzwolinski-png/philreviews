@@ -1,0 +1,11 @@
+<script>
+    // Applied before paint: without this a dark-mode reader sees a white flash.
+    (function () {
+      try {
+        var t = localStorage.getItem("pr-theme");
+        if (t === "dark" || t === "light") {
+          document.documentElement.setAttribute("data-theme", t);
+        }
+      } catch (e) {}
+    })();
+    </script>
