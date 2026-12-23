@@ -5,6 +5,7 @@ Extracted from crossref_scraper.py — these depend only on the stdlib
 they live here as standalone, unit-testable functions.
 """
 
+import html
 import re
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote
@@ -1322,6 +1323,10 @@ def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = Non
                        needs_doi_scrape (bool)
     Or None if we can't parse it at all.
     """
+    _split = subtitle_citation(title, subtitle)
+    if _split:
+        _split['book_title'] = _normalize(_split['book_title'])
+        return _split
     title = _normalize(_strip_footnote_marks(title))
     title = _collapse_duplicated_citation(title)
     subtitle = _normalize(subtitle) if subtitle else ''
@@ -2767,6 +2772,97 @@ def looks_like_review_citation(title: str) -> bool:
     return False
 
 
+_CITED_PLACES = {
+    'london', 'oxford', 'cambridge', 'new york', 'princeton', 'boston', 'leiden', 'brill', 'berlin', 'paris', 'toronto',
+    'chicago', 'stanford', 'new haven', 'ithaca', 'edinburgh', 'manchester', 'stuttgart', 'hamburg', 'frankfurt',
+    'frankfurt am main', 'dordrecht', 'basingstoke', 'abingdon', 'philadelphia', 'baltimore', 'durham', 'notre dame',
+    'bloomington', 'milan', 'milano', 'rome', 'roma', 'turin', 'torino', 'bologna', 'pisa', 'firenze', 'florence', 'madrid',
+    'barcelona', 'geneva', 'zurich', 'basel', 'vienna', 'wien', 'munich', 'münchen', 'tübingen', 'göttingen', 'turnhout',
+    'leuven', 'louvain', 'brussels', 'amsterdam', 'washington', 'washington dc', 'lanham', 'albany', 'los angeles', 'berkeley',
+    'minneapolis', 'montreal', 'montréal', 'dublin', 'cardiff', 'glasgow', 'liverpool', 'bristol', 'newcastle', 'exeter',
+    'woodbridge', 'aldershot', 'farnham', 'cheltenham', 'cham', 'singapore', 'sydney', 'melbourne', 'charlottesville',
+    'pittsburgh', 'evanston', 'indianapolis', 'eugene', 'grand rapids', 'waco', 'seattle', 'austin', 'athens', 'jerusalem',
+    'tel aviv', 'uk', 'usa', 'ma', 'ny', 'nj', 'ca', 'ct', 'md', 'pa', 'in', 'oh', 'dc', 'leipzig', 'heidelberg', 'freiburg',
+    'bern', 'lisbon', 'warsaw', 'prague', 'budapest', 'stockholm', 'uppsala', 'copenhagen', 'oslo', 'helsinki', 'verso'}
+
+
+def _byline_people(rest: str) -> list:
+    """The personal names at the front of "Ann Blair, Princeton & Oxford, Princeton University Press, 2026"."""
+    people = []
+    for group in rest.split(','):
+        group = group.strip().strip('.')
+        pieces = [p.strip() for p in re.split(r'\s+(?:and|&)\s+|^(?:and|&)\s+', group.split(':')[0]) if p and p.strip()]
+        for piece in pieces:
+            bare = piece.lower().strip('. ')
+            if re.fullmatch(r'(?:Jr|Sr|II|III|IV)', piece.strip('.')) and people:
+                people[-1] += ', ' + piece
+                continue
+            if (bare in _CITED_PLACES or len(piece.split()) < 2 or len(piece.split()) > 6 or re.search(r'\d', piece)
+                    or re.search(r'\b(?:press|verlag|books|publish\w*|editions?|éditions|university|routledge|palgrave|'
+                                 r'bloomsbury|springer|series|classics|translat\w+|edited|trans|vols?)\b', bare)
+                    or not re.match(r"[A-ZÀ-ÞŁŚŽŠČŐ'’]", piece.split()[-1].split("'")[-1][:1] or ' ')
+                    and not re.search(r"[A-ZÀ-ÞŁŚŽŠČŐ]", piece.split()[-1])):
+                return people
+            people.append(piece)
+        if ':' in group:
+            return people
+    return people
+
+
+def subtitle_citation(title: str, subtitle: str) -> Optional[Dict]:
+    """The book reviewed, when the publisher's record splits its citation in two.
+
+    Taylor & Francis: title "In the scholar's workshop", subtitle "by Ann Blair,
+    Princeton & Oxford, Princeton University Press, 2026, 360pp, ISBN ...".
+    Springer (Journal of the History of Biology): title "Adrienne Mayor, The
+    First Fossil Hunters", subtitle "Princeton: Princeton University Press, 2011,
+    ISBN: ..., 400 pp." None unless the subtitle really is a citation.
+    """
+    def tidy(text):
+        text = html.unescape(html.unescape(re.sub(r'<[^>]+>', '', text or '')))
+        return re.sub(r'\s+', ' ', text).replace(' ,', ',').strip()
+    title, subtitle = tidy(title), tidy(subtitle)
+    pages = re.search(r'\b\d+\s?pp?\b|\bpp?\.', subtitle)
+    year = re.search(r'\b(?:1[6-9]|20)\d\d\b', subtitle)
+    if not title or not (re.search(r'\bISBN\b|\b97[89]\d{10}\b', subtitle, re.I) or (pages and year)):
+        return None
+    edited = False
+    essay = re.match(r'(?i)(?:review essay|essay review|critical notice)\b', title)
+    if essay:
+        m = re.match(r'(?P<book>.{8,}?),? (?P<how>edited by|by) (?P<rest>[A-ZÀ-Þ].*)', subtitle)
+        if not m:
+            return None
+        title = m.group('book').strip(' ,.')
+    else:
+        m = re.match(r'(?i)(?P<how>(?:selected |introduced |written |compiled )?(?:and )?(?:edited|translated|written|compiled)'
+                     r'(?: and \w+)? by|eds?\.? by|by)\s+(?P<rest>.*)', subtitle)
+    if m:
+        people = _byline_people(m.group('rest'))
+        edited = 'ed' in m.group('how').lower().split(' ')[0]
+    else:
+        # "Author, Title" in the title; "City: Publisher, year" in the subtitle
+        m = re.match(r'(?P<who>[^,:]{4,80}?)(?P<ed>,? \(?eds?\.?\)?)?, (?P<book>[A-ZÀ-Þ0-9‘“"\'].{3,})', title)
+        if not m or not re.match(r"[A-ZÀ-Þ][\w .&/'’-]+: ?[A-ZÀ-Þ]", subtitle):
+            return None
+        people = _byline_people(m.group('who'))
+        if not people or not all(_looks_like_author_name(p) for p in people):
+            return None
+        title, edited = m.group('book').strip(' .'), bool(m.group('ed'))
+    if not people:
+        first = last = ''
+    else:
+        lead = people[-1].split(', ')[0].split()
+        particles = 1
+        while len(lead) - particles > 1 and lead[-particles - 1].lower() in ('van', 'von', 'de', 'der', 'del', 'della', 'di', 'du', 'la', 'le', 'el', 'ten', 'ter', 'da'):
+            particles += 1
+        last = ' '.join(lead[-particles:]) + people[-1][len(' '.join(lead)):]
+        first = ' '.join(lead[:-particles])
+        if len(people) > 1:
+            first = ', '.join(people[:-1]) + ' and ' + first
+    return {'book_title': title, 'book_author_first': first, 'book_author_last': last, 'is_edited_volume': edited,
+            'has_multiple_authors': len(people) > 1, 'needs_doi_scrape': False}
+
+
 def is_book_review(crossref_item: dict, detection_mode: str = 'all') -> bool:
     """Check if a Crossref work item is a book review.
 
@@ -2788,9 +2884,16 @@ def is_book_review(crossref_item: dict, detection_mode: str = 'all') -> bool:
                            Use for journals like Hastings Center Report whose articles
                            frequently use italicized subtitles.
     """
+    # Oxford's records carry line breaks and indentation inside titles, which
+    # upset every length comparison below.
+    if crossref_item.get('title') and crossref_item['title'][0]:
+        crossref_item = {**crossref_item, 'title': [re.sub(r'\s+', ' ', crossref_item['title'][0]).strip()]}
     title = (crossref_item.get('title', ['']) or [''])[0].lower()
     subtitle = ((crossref_item.get('subtitle') or [''])[0] or '').lower()
     title_plus_sub = title + ' ' + subtitle
+    if subtitle_citation((crossref_item.get('title') or [''])[0], (crossref_item.get('subtitle') or [''])[0]) \
+            and not re.search(r'corrigend|erratum|correction', title):
+        return True
 
     # Exclude non-review items (check both title and subtitle)
     exclude = ['editorial:', 'announcing', 'comment on', 'response to', 'reply to',
@@ -2808,6 +2911,17 @@ def is_book_review(crossref_item: dict, detection_mode: str = 'all') -> bool:
             if cited and pattern in cited and pattern not in title_plus_sub.replace(cited, '', 1):
                 continue
             return False
+
+    # "<i>Cavendish</i>, by Alison Peterman", however short the title
+    if re.match(r'\s*<i>[^<]{3,}</i>\s*,?\s*(?:by|edited by|translated by)\s+[A-ZÀ-Þ]',
+                (crossref_item.get('title', ['']) or [''])[0]):
+        return True
+    # "Kathryn Sophia Belle , Beauvoir and Belle: ...": the space before the
+    # comma is where the publisher's markup was
+    m_gap = re.match(r'([^,:]{5,60}) , (?=[A-ZÀ-Þ])', (crossref_item.get('title', ['']) or [''])[0])
+    if m_gap and not crossref_item.get('abstract') and crossref_item.get('author') \
+            and all(_looks_like_author_name(p) for p in re.split(r' and | & ', m_gap.group(1))):
+        return True
 
     # Length heuristic: items > 15 pages are very rarely book reviews.
     # Skip the check when the title has explicit review framing (already
