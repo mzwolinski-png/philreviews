@@ -55,6 +55,11 @@ def _fold(s):
     return "".join(ch for ch in s if not unicodedata.combining(ch))
 
 
+# "Moore Jr", "Congar, O.P.", "Miller, Jr.", "Wills III": the surname is what
+# comes before. Religious orders are recognised only after a comma.
+_NAME_SUFFIX = re.compile(r"(?:,?\s+(?:[JS]r\.?|II|III|IV)|,\s*(?:(?:[A-Z][a-z]{0,2}\.\s?){2,5}|SJ|OP|OSB|OFM|CSC))\s*$")
+
+
 def book_key(title, author_last):
     """Stable identity for a book. Empty title -> None (never grouped)."""
     # "&" is "and": "Violence, Domination, & the Ethics..." and "...and the
@@ -64,7 +69,8 @@ def book_key(title, author_last):
     # and "Sousa", "Ansell Pearson" and "Pearson", or put the whole name in this
     # field. Comparing whole surnames split 453 books and separated no two that
     # really differ (checked 2026-12-22).
-    a = db.book_words(author_last).split()
+    a = db.book_words(_NAME_SUFFIX.sub("", author_last or "")).split() or \
+        db.book_words(author_last).split()
     return f"{t}|{a[-1] if a else ''}" if t else None
 
 

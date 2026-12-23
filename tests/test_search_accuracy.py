@@ -154,7 +154,9 @@ class SearchAccuracy(unittest.TestCase):
             self.assertEqual(db.get_book(slug)["book"]["review_count"], 1)
 
     def test_surname_recorded_two_ways_is_one_book(self):
-        for pair in (("de Sousa", "Sousa"), ("Ansell-Pearson", "Pearson"), ("Mark Kulstad", "Kulstad")):
+        for pair in (("de Sousa", "Sousa"), ("Ansell-Pearson", "Pearson"), ("Mark Kulstad", "Kulstad"),
+                     ("Moore Jr", "Moore"), ("Miller, Jr.", "Miller"), ("Congar, O.P.", "Congar"),
+                     ("Dew III", "Dew"), ("Teilhard de Chardin, S.J.", "Chardin")):
             self.assertEqual(*[build_books.book_key("A Title", name) for name in pair])
         self.assertNotEqual(build_books.book_key("Ethics", "Moore"), build_books.book_key("Ethics", "Frankena"))
 
