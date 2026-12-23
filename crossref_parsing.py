@@ -1255,6 +1255,64 @@ def _strip_footnote_marks(title: str) -> str:
     return re.sub(r'(?<=\w)\*+(?=\s|<|$)', '', title)
 
 
+_INV_TOK = r"[A-Z\u00c0-\u017d][\w.'\u2019-]*"
+_INV_CJK = r"(?:\s*[\u3400-\u9fff]+)?"
+_INV_PAREN = r"(?:\s*\((?![^)]*\b(?:eds?|tr|trans)\.)[^)]*\))?"
+_INV_ROLE = (r"(?:\s*,?\s*\(?\b(?:eds?\.|editors?\b|trans\.|tr\.)"
+             r"(?:\s+and\s+(?:eds?\.|trans\.|tr\.|annot\.))?\)?\s*[,.:]?\s*)")
+_INV_CO = r"(?!(?:The|A|An)\s)" + _INV_TOK + r"(?:\s+(?:[Vv]an\s+)?" + _INV_TOK + r"){1,3}" + _INV_CJK
+_INV_HEAD = re.compile(
+    r"^(?P<last>(?:[Vv]an\s+(?:de[rn]\s+)?)?" + _INV_TOK + r"(?:\s+Jr\.?|,\s+Jr\.)?),\s*"
+    r"(?P<given>" + _INV_TOK + r"(?:\s+" + _INV_TOK + r"){0,2}(?:\s+(?:III|II|IV))?)"
+    + _INV_CJK + _INV_PAREN + _INV_CJK
+    + r"(?P<co>(?:,\s+" + _INV_CO + r")*,?\s+and\s+" + _INV_CO + r"(?=\s*[,(]|\s+(?:eds?|trans|tr)\.))?"
+    + r"(?:\s+et\.? al\.?)?"
+    + r"(?:(?P<role>" + _INV_ROLE + r")|\s*[,:]\s*)(?P<title>\S.*)$")
+
+
+def _parse_inverted_author_title(title: str):
+    """Dao's house style: "Surname, Given[, Given Surname, and Given Surname]
+    [, eds.], Title". Only called for that journal: elsewhere the same shape is
+    usually a title that happens to be a list ("Classes, Nations, Literatures").
+    """
+    m = _INV_HEAD.match(title)
+    if not m:
+        return None
+    last = re.sub(r",?\s+Jr\.?$", " Jr", m.group('last'))
+    given = m.group('given')
+    book = re.sub(r"^translated by [^,]+,\s*", "", m.group('title').strip())
+    # "Daoism, Confucianism, and Modern Society" is a title, and in "Laozi, Dao
+    # De Jing: A Philosophical Translation" the words before the colon are too.
+    if re.match(r"and\b", book) or (
+            not m.group('co') and ' ' in given
+            and title[m.end('given'):].lstrip().startswith(':')):
+        return None
+    suffix = re.search(r"\s+(III|II|IV)$", given)
+    if suffix:
+        given, last = given[:suffix.start()], last + suffix.group(0)
+    people = [(given, last)]
+    if m.group('co'):
+        for name in re.split(r",?\s+and\s+|,\s+", m.group('co')):
+            name = re.sub(r"\s*[\u3400-\u9fff]+", "", name).strip()
+            if name:
+                first, surname = re.match(
+                    r"(.+?)\s+((?:[Vv]an\s+)?\S+)$", name).groups()
+                people.append((first, surname))
+    names = [f"{f} {l}" for f, l in people[:-1]]
+    first, surname = people[-1]
+    if names:
+        first = ', '.join(names) + ' and ' + first
+    return {
+        'book_title': book,
+        'book_author_first': first,
+        'book_author_last': surname,
+        'is_edited_volume': bool(re.search(r"\bed", m.group('role') or '')),
+        'has_multiple_authors': len(people) > 1,
+        'needs_doi_scrape': False,
+        'format': 'inverted_author_title',
+    }
+
+
 def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = None) -> Optional[Dict]:
     """
     Auto-detect the format of a Crossref book review title and parse it.
@@ -1267,6 +1325,11 @@ def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = Non
     title = _normalize(_strip_footnote_marks(title))
     title = _collapse_duplicated_citation(title)
     subtitle = _normalize(subtitle) if subtitle else ''
+
+    if 'Dao' in ((crossref_data or {}).get('container-title') or []):
+        _inv = _parse_inverted_author_title(title)
+        if _inv:
+            return _inv
 
     # --- "Authors[, eds.] <i>Title</i>. City: Publisher, Year. Pp." (HOPOS) ---
     _ic = _parse_italic_citation(title)
