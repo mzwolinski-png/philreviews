@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PhilReviews</title>
     <meta name="description" content="A comprehensive, searchable database of {{ "{:,}".format(total // 1000 * 1000) }}+ philosophy book reviews across {{ "{:,}".format(journal_count) }} journals and other sources.">
+    <link rel="alternate" type="application/rss+xml" title="New reviews" href="{{ url_for('feed_all') }}">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <link rel="canonical" href="https://philreviews.org/">
     <meta name="google-site-verification" content="Q5lISUSkIFC8zIj8E7Ox3GD3ZIbLUpv81kTNkAiI1ME">
@@ -25,7 +26,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='symposia3') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='discover3') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
     <script type="application/ld+json">
     {

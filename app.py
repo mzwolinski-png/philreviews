@@ -7,6 +7,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from contextlib import closing
+from email.utils import format_datetime
 from urllib.parse import quote, quote_plus, urlsplit
 
 from flask import Flask, render_template, request, jsonify, make_response, abort, redirect, url_for
@@ -372,6 +373,108 @@ def questions_archive():
                            questions=[_with_week_label(x) for x in db.get_published_questions()])
 
 
+def _year_before(day):
+    return (day.replace(day=28) if (day.month, day.day) == (2, 29) else day).replace(year=day.year - 1)
+
+
+def _byline(row):
+    return " ".join(x for x in ((row.get("author_first") or "").strip(),
+                                (row.get("author_last") or "").strip()) if x)
+
+
+def _symposium_rows(rows):
+    return [{**r, "author": _byline(r), "date": _month_label(r["first_date"]),
+             "anchor": db.symposium_anchor(r["symposium_group"])} for r in rows]
+
+
+@app.route("/discover")
+def discover():
+    """What is being discussed now, for a reader without a title in mind."""
+    subfield = request.args.get("subfield", "")
+    if subfield and subfield not in SUBFIELD_NAMES:
+        abort(404)
+    language = "en" if request.args.get("language") == "en" else ""
+    today = date.today()
+    until = today.isoformat()
+    books = [{**b, "author": _byline(b)}
+             for b in db.most_reviewed(_year_before(today).isoformat(), until, subfield, language)]
+    resp = make_response(render_template(
+        "discover.html", books=books, subfield=subfield, language=language, subfields=SUBFIELD_NAMES,
+        subfield_name=SUBFIELD_NAMES.get(subfield, ""),
+        symposia=_symposium_rows(db.new_symposia(until, subfield, language)),
+        open_reviews=with_book_links(db.recent_open(until, subfield, language)), BASE_URL=BASE_URL))
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
+
+
+def _feed(title, page, items):
+    """RSS 2.0. Text outside XML's character set would make the feed unreadable."""
+    def x(text):
+        return escape(re.sub(r"[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]", "", str(text or "")))
+    out = ['<?xml version="1.0" encoding="UTF-8"?>',
+           '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>',
+           f"<title>{x(title)}</title><link>{x(BASE_URL + page)}</link>",
+           f'<atom:link href="{x(BASE_URL + quote(request.path))}" rel="self" type="application/rss+xml"/>',
+           "<description>Reviews of philosophy books, as PhilReviews indexes them.</description>",
+           "<language>en</language><ttl>1440</ttl>"]
+    for guid, heading, link, text, added in items:
+        try:
+            when = format_datetime(datetime.fromisoformat(added).replace(tzinfo=timezone.utc))
+        except (TypeError, ValueError):
+            when = ""
+        out.append(f'<item><title>{x(heading)}</title><link>{x(link)}</link>'
+                   f'<guid isPermaLink="false">{x(guid)}</guid><description>{x(text)}</description>'
+                   + (f"<pubDate>{when}</pubDate>" if when else "") + "</item>")
+    out.append("</channel></rss>")
+    resp = make_response("\n".join(out))
+    resp.headers["Content-Type"] = "application/rss+xml; charset=utf-8"
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
+
+
+def _review_feed(title, page, **which):
+    rows = db.feed_reviews(_year_before(date.today()).isoformat(), **which)
+    items = []
+    for raw, r in zip(rows, with_book_links(rows)):
+        link = r["link"] if r["link"] and not r["link_search"] else \
+            BASE_URL + (f"/book/{r['work_slug']}" if r["work_slug"] else "/")
+        by = f"Reviewed by {r['reviewer']} in {r['journal']}" if r["reviewer"] else f"Reviewed in {r['journal']}"
+        text = ", ".join(x for x in (by, r["date_label"]) if x)
+        if r["contribution"]:
+            text += f". “{r['contribution']}”"
+        items.append((f"philreviews-{r['id']}", r["title"] + (f", by {r['author']}" if r["author"] else ""),
+                      link, text, raw.get("created_at")))
+    return _feed(title, page, items)
+
+
+@app.route("/feed.xml")
+def feed_all():
+    return _review_feed("PhilReviews: new reviews", "/")
+
+
+@app.route("/feed/subfield/<code>.xml")
+def feed_subfield(code):
+    if code not in SUBFIELD_NAMES:
+        abort(404)
+    return _review_feed(f"PhilReviews: {SUBFIELD_NAMES[code]}", f"/subfield/{code}", subfield=code)
+
+
+@app.route("/feed/journal/<path:name>.xml")
+def feed_journal(name):
+    if name not in {j["name"] for j in db.get_metadata()["journals"]}:
+        abort(404)
+    return _review_feed(f"PhilReviews: {name}", f"/journal/{quote(name, safe='')}", journal=name)
+
+
+@app.route("/feed/symposia.xml")
+def feed_symposia():
+    rows = _symposium_rows(db.new_symposia(date.today().isoformat(), limit=30))
+    return _feed("PhilReviews: new book symposia", "/discover", [
+        (f"philreviews-{r['anchor']}-{r['slug']}", f"Symposium on {r['title']}" + (f", by {r['author']}" if r["author"] else ""),
+         f"{BASE_URL}/book/{r['slug']}#{r['anchor']}",
+         f"{r['publication_source']}, {r['date']}. {r['pieces']} contributions so far.", r["added"]) for r in rows])
+
+
 @app.route("/about")
 def about():
     meta = db.get_metadata()
@@ -709,9 +812,13 @@ def search_page():
 
 
 def _month_of(rows, items):
-    """"July 2014" for a symposium. January 1 is how a bare year is stored."""
+    """When a symposium began."""
     ids = {e["id"] for e in items}
-    raw = min((r.get("publication_date") or "" for r in rows if r["id"] in ids), default="")
+    return _month_label(min((r.get("publication_date") or "" for r in rows if r["id"] in ids), default=""))
+
+
+def _month_label(raw):
+    """"July 2014". January 1 is how a bare year is stored."""
     m = re.match(r"(\d{4})(?:-(\d\d))?(?:-(\d\d))?", raw)
     if not m:
         return ""
@@ -915,6 +1022,7 @@ def sitemap():
     # Index pages
     xml.append(f'<url><loc>{BASE_URL}/journals</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>')
     xml.append(f'<url><loc>{BASE_URL}/subfields</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>')
+    xml.append(f'<url><loc>{BASE_URL}/discover</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>')
     xml.append(f'<url><loc>{BASE_URL}/about</loc><changefreq>monthly</changefreq></url>')
     xml.append(f'<url><loc>{BASE_URL}/changelog</loc><changefreq>weekly</changefreq><priority>0.3</priority></url>')
     # Subfield pages

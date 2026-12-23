@@ -1626,3 +1626,28 @@ th[data-sort] button { color: inherit; text-align: left; font: inherit; width: 1
 @media (max-width: 768px) {
   .symposium td:last-child { width: auto; }
 }
+
+/* Discover */
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.9rem 0 0.5rem; }
+.chips a { font: 0.82rem var(--ui); color: var(--brand); text-decoration: none; border: 1px solid var(--line-strong); border-radius: 3px; padding: 0.25rem 0.6rem; background: var(--surface); }
+.chips a:hover { text-decoration: underline; }
+.chips a[aria-current] { background: var(--brand); color: var(--surface); border-color: var(--brand); }
+.discover .muted { color: var(--ink-4); font-size: 0.88rem; margin: 0.1rem 0 0; }
+.discover .page-subtitle + .muted { margin: -0.3rem 0 0.7rem; }
+.discover .page-subtitle { margin-top: 2rem; }
+.ranked, .discover .plain-list { margin: 0; padding: 0 0 0 1.9rem; line-height: 1.5; }
+.discover .plain-list { list-style: none; padding: 0; }
+.ranked li, .discover .plain-list li { padding: 0.4rem 0; border-bottom: 1px solid var(--line-grey); }
+.ranked li::marker { font: 0.85rem var(--mono); color: var(--ink-4); }
+.discover li > a { font: 600 1.02rem/1.45 var(--serif); color: var(--brand); text-decoration: none; }
+.discover li > a:hover { text-decoration: underline; }
+.discover .by { color: var(--ink-3); margin-left: 0.3rem; }
+.ranked .count { font: 0.8rem var(--mono); color: var(--ink-4); margin-left: 0.4rem; white-space: nowrap; }
+.discover p a, .feed-link { color: var(--brand); }
+.feed-link { margin-left: 0.9rem; font: 600 0.9rem var(--ui); }
+@media (max-width: 768px) {
+  .discover nav.chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 0.45rem; }
+  .discover nav.chips a { white-space: nowrap; padding: 0.4rem 0.7rem; }
+  .discover nav.chips a[aria-current] { order: -1; }
+  .page-cta .feed-link { display: inline-block; margin: 0.6rem 0.9rem 0 0; }
+}

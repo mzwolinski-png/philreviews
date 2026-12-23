@@ -9,6 +9,7 @@
     <link rel="canonical" href="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}{% if page > 1 %}?page={{ page }}{% endif %}">
     {% if page > 1 %}<link rel="prev" href="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}{% if page > 2 %}?page={{ page - 1 }}{% endif %}">{% endif %}
     {% if page < total_pages %}<link rel="next" href="{{ BASE_URL }}/journal/{{ journal_name | url_encode }}?page={{ page + 1 }}">{% endif %}
+    <link rel="alternate" type="application/rss+xml" title="New reviews" href="{{ url_for('feed_journal', name=journal_name) }}">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <meta property="og:type" content="website">
     <meta property="og:title" content="{{ journal_name | strip_the }} — Book Reviews">
@@ -18,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='symposia3') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='discover3') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
     <script type="application/ld+json">
     {
@@ -45,7 +46,7 @@
     <h1 class="page-title">{{ journal_name }}</h1>
     <p class="page-stats">{{ "{:,}".format(total) }} reviews &middot; {{ min_year }}&ndash;{{ max_year }}</p>
 
-    <p class="page-cta"><a href="/#j={{ journal_id }}" class="quick-action-btn">Search reviews from {{ journal_name | strip_the }}</a></p>
+    <p class="page-cta"><a href="/#j={{ journal_id }}" class="quick-action-btn">Search reviews from {{ journal_name | strip_the }}</a> <a class="feed-link" href="{{ url_for('feed_journal', name=journal_name) }}">RSS feed</a></p>
 
     <div class="table-wrap">
         <table class="seo-table review-table">

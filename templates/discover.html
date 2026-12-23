@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    {% include 'theme_start.html' %}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Discover{% if subfield %}: {{ subfield_name }}{% endif %} — PhilReviews</title>
+    <meta name="description" content="The most reviewed {{ (subfield_name ~ ' ') if subfield else 'philosophy ' }}books of the past 12 months, new book symposia, and recent open-access reviews.">
+    <link rel="canonical" href="{{ BASE_URL }}/discover{% if subfield %}?subfield={{ subfield }}{% endif %}">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Discover — PhilReviews">
+    <meta property="og:description" content="What’s being reviewed now.">
+    <meta property="og:url" content="{{ BASE_URL }}/discover">
+    <meta property="og:image" content="https://philreviews.org/static/og-image.png">
+    <link rel="alternate" type="application/rss+xml" title="New reviews" href="{{ url_for('feed_subfield', code=subfield) if subfield else url_for('feed_all') }}">
+    <link rel="alternate" type="application/rss+xml" title="New book symposia" href="{{ url_for('feed_symposia') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='discover3') }}">
+    <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+
+{% include 'masthead.html' %}
+
+<div class="container discover">
+    <nav class="breadcrumb"><a href="/">Home</a> &rsaquo; Discover</nav>
+    <h1 class="page-title">{% if subfield %}{{ subfield_name }}: what&rsquo;s being discussed{% else %}What’s being reviewed now{% endif %}</h1>
+
+    <nav class="chips" aria-label="Subfield">
+        <a href="{{ url_for('discover', language=language or none) }}"{% if not subfield %} aria-current="page"{% endif %}>All</a>
+        {% for code, name in subfields.items() %}<a href="{{ url_for('discover', subfield=code, language=language or none) }}"{% if code == subfield %} aria-current="page"{% endif %}>{{ name }}</a>
+        {% endfor %}
+    </nav>
+    <p class="chips" role="group" aria-label="Language">
+        <a href="{{ url_for('discover', subfield=subfield or none) }}"{% if not language %} aria-current="page"{% endif %}>All languages</a>
+        <a href="{{ url_for('discover', subfield=subfield or none, language='en') }}"{% if language %} aria-current="page"{% endif %}>Reviews in English</a>
+    </p>
+
+    <h2 class="page-subtitle">Most reviewed in the past 12 months</h2>
+    {% if books %}
+    <p class="muted">Ranked by how many journals and other sources reviewed each book. Older books count too.</p>
+    <ol class="ranked">
+        {% for b in books %}
+        <li><a href="/book/{{ b.slug }}">{{ b.title }}</a>{% if b.author %} <span class="by">{{ b.author }}</span>{% endif %} <span class="count">{{ b.outlets }} sources</span></li>
+        {% endfor %}
+    </ol>
+    {% else %}<p class="muted">No book here has been reviewed in more than one place in the past 12 months.</p>{% endif %}
+
+    {% if symposia %}
+    <h2 class="page-subtitle">New book symposia</h2>
+    <ul class="plain-list">
+        {% for s in symposia %}
+        <li><a href="/book/{{ s.slug }}#{{ s.anchor }}">{{ s.title }}</a>{% if s.author %} <span class="by">{{ s.author }}</span>{% endif %}
+            <div class="muted"><em>{{ s.publication_source }}</em>, {{ s.date }} &middot; {{ s.pieces }} contributions</div></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if open_reviews %}
+    <h2 class="page-subtitle">Recent open-access reviews</h2>
+    <ul class="plain-list">
+        {% for r in open_reviews %}
+        <li>{% if r.link %}<a href="{{ r.link }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.author %} <span class="by">{{ r.author }}</span>{% endif %}
+            <div class="muted">{% if r.reviewer %}{{ r.reviewer }}, {% endif %}<em>{{ r.journal }}</em>, {{ r.date_label }}</div></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+
+    <h2 class="page-subtitle" id="feeds">Follow in a feed reader</h2>
+    <p>RSS feeds list what we add each week, leaving out older reviews:
+        {% if subfield %}<a href="{{ url_for('feed_subfield', code=subfield) }}">{{ subfield_name }}</a> &middot; {% endif %}<a href="{{ url_for('feed_all') }}">all new reviews</a> &middot; <a href="{{ url_for('feed_symposia') }}">new symposia</a>.
+        Every <a href="/journals">journal</a> and <a href="/subfields">subfield</a> page has its own.</p>
+</div>
+
+{% include 'footer.html' %}
+
+{% include 'theme_toggle.html' %}
+</body>
+</html>

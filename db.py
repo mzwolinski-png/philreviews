@@ -1503,6 +1503,106 @@ def slugs_for_reviews(book_keys):
     return out
 
 
+def _hourly(key, compute):
+    """Remember a page's worth of results until the next hour or the next catalog."""
+    now = time.time()
+    hit = _query_cache.get(key)
+    if hit and now < hit["expires"]:
+        return hit["data"]
+    data = compute()
+    if len(_query_cache) >= _QUERY_CACHE_MAX:
+        del _query_cache[min(_query_cache, key=lambda k: _query_cache[k]["expires"])]
+    _query_cache[key] = {"data": data, "expires": now + 3600}
+    return data
+
+
+def _only(subfield=None, language=None):
+    clause, params = "", []
+    if language:
+        clause += " AND r.language = ?"
+        params.append(language)
+    if subfield:
+        clause += " AND ? IN (r.subfield_primary, r.subfield_secondary)"
+        params.append(subfield)
+    return clause, params
+
+
+def most_reviewed(since, until, subfield=None, language=None, limit=20):
+    """Books by how many different journals reviewed them between two dates.
+
+    Outlets, not entries: ten symposium pieces in one issue are one journal's
+    attention, and so is a paper that reviews a book twice. A book belongs to a
+    subfield when at least half its reviews do; then all of them count.
+    """
+    clause, params = _only(language=language)
+    having = ""
+    if subfield:
+        having = " AND 2 * sum(coalesce(? IN (r.subfield_primary, r.subfield_secondary), 0)) >= count(*)"
+        params.append(subfield)
+
+    def run():
+        conn = _get_read_conn()
+        conn.row_factory = sqlite3.Row
+        return [dict(r) for r in conn.execute(f"""
+            SELECT b.slug, b.title, b.author_first, b.author_last,
+                   count(DISTINCT r.publication_source) AS outlets, max(r.publication_date) AS latest
+            FROM reviews r JOIN books b USING(book_key)
+            WHERE r.publication_date >= ? AND r.publication_date <= ?{clause}
+            GROUP BY r.book_key HAVING outlets > 1{having}
+            ORDER BY outlets DESC, count(*) DESC, latest DESC, b.title LIMIT ?""",
+            [since, until, *params, limit])]
+    return _hourly(("most", since, until, subfield, language, limit), run)
+
+
+def new_symposia(until, subfield=None, language=None, limit=12):
+    """Symposia by when their first piece appeared, newest first."""
+    clause, params = _only(subfield, language)
+
+    def run():
+        conn = _get_read_conn()
+        conn.row_factory = sqlite3.Row
+        return [dict(r) for r in conn.execute(f"""
+            SELECT r.symposium_group, b.slug, b.title, b.author_first, b.author_last,
+                   r.publication_source, count(*) AS pieces, min(r.publication_date) AS first_date,
+                   max(r.created_at) AS added
+            FROM reviews r JOIN books b USING(book_key)
+            WHERE r.entry_type = 'symposium' AND r.symposium_group != ''
+              AND r.publication_date > '1' AND r.publication_date <= ?{clause}
+            GROUP BY r.symposium_group, r.book_key HAVING pieces > 1
+            ORDER BY first_date DESC, b.title LIMIT ?""", [until, *params, limit])]
+    return _hourly(("symposia", until, subfield, language, limit), run)
+
+
+def recent_open(until, subfield=None, language=None, limit=12):
+    clause, params = _only(subfield, language)
+
+    def run():
+        conn = _get_read_conn()
+        conn.row_factory = sqlite3.Row
+        return [dict(r) for r in conn.execute(f"""
+            SELECT r.* FROM reviews r WHERE lower(r.access_type) = 'open' AND r.publication_date <= ?
+              AND coalesce(r.entry_type, '') != 'symposium'{clause}
+            ORDER BY r.publication_date DESC, r.id DESC LIMIT ?""", [until, *params, limit])]
+    return _hourly(("open", until, subfield, language, limit), run)
+
+
+def feed_reviews(since, subfield=None, journal=None, limit=100):
+    """Latest additions for a feed. Only issues since a date: a bulk import of
+    old reviews would otherwise fill every reader's inbox."""
+    clause, params = _only(subfield)
+    if journal:
+        clause += " AND r.publication_source = ?"
+        params.append(journal)
+
+    def run():
+        conn = _get_read_conn()
+        conn.row_factory = sqlite3.Row
+        return [dict(r) for r in conn.execute(f"""
+            SELECT r.* FROM reviews r WHERE r.publication_date >= ?{clause}
+            ORDER BY r.id DESC LIMIT ?""", [since, *params, limit])]
+    return _hourly(("feed", since, subfield, journal, limit), run)
+
+
 def get_total_reviews() -> int:
     return _get_total_count()
 
