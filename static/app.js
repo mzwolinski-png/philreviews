@@ -807,7 +807,7 @@
     const grouped = data.review_total !== undefined;
     if (grouped) {
       els.resultCount.textContent = total.toLocaleString() + (total === 1 ? " book" : " books") +
-        " · " + data.review_total.toLocaleString() + (data.review_total === 1 ? " matching review" : " matching reviews") +
+        " · " + data.review_total.toLocaleString() + (data.review_total === 1 ? " matching entry" : " matching entries") +
         (totalPages > 1 ? " · Page " + data.page + " of " + totalPages.toLocaleString() : "");
     } else if (total < totalReviews) {
       els.resultCount.textContent = "Page " + data.page + " of " + totalPages.toLocaleString() +
@@ -850,15 +850,16 @@
       }
       if (r.book_slug && !grouped) {
         html += ' <a class="book-count" href="/book/' + encodeURIComponent(r.book_slug) +
-          '" title="All reviews of this book">' + r.book_reviews + " reviews</a>";
+          '" title="Everything on this book">' + esc(r.book_counts) + "</a>";
       }
       html += ' <button type="button" class="info-btn" aria-expanded="' + expanded +
         '" aria-label="' + (expanded ? "Less" : "Info") + ' for ' + esc(r.title) + '">' +
         (expanded ? "Less" : "Info") + "</button>";
       html += "</td>";
       html += "<td>" + nameLink("author", r.author) + "</td>";
-      html += '<td class="reviewer"><span class="mobile-only">Reviewed by </span>' +
-        (nameLink("reviewer", r.reviewer) || "—") + "</td>";
+      html += '<td class="reviewer">' + (r.reviewer ?
+        '<span class="mobile-only">Reviewed by </span>' + nameLink("reviewer", r.reviewer) :
+        '<span class="muted">Reviewer not recorded</span>') + "</td>";
       html += "<td>" + nameLink("journal", r.journal) + "</td>";
       html += '<td class="date"><span>' + esc(r.date_label) + '</span><span class="mobile-only access-note">' +
         esc(r.access || "Access unknown") + "</span></td>";
@@ -924,7 +925,11 @@
         const title = first.work_slug ?
           '<a class="title-link" href="/book/' + encodeURIComponent(first.work_slug) + '">' +
           esc(first.work_title || first.title) + '</a>' : esc(first.title);
-        const count = rows.length.toLocaleString() + (rows.length === 1 ? " review" : " reviews");
+        const inSymposium = rows.filter(r => r.contributes).length;
+        const plain = rows.length - inSymposium;
+        const count = [plain ? plain.toLocaleString() + (plain === 1 ? " review" : " reviews") : "",
+          inSymposium ? inSymposium.toLocaleString() + (inSymposium === 1 ? " symposium contribution" : " symposium contributions") : ""]
+          .filter(Boolean).join(", ");
         html += '<tr class="book-group"><td colspan="5"><div class="book-line"><div>' + title +
           (first.author ? '<span class="group-author">' + esc(first.author) + '</span>' : "") +
           '</div><button type="button" class="group-toggle" data-group="' + first.id +

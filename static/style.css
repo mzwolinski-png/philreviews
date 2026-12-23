@@ -950,6 +950,7 @@ html { scroll-behavior: smooth; }
   color: var(--brand);
   margin: 0.25rem 0 0.25rem;
 }
+.page-stats a, .plain-list a { color: var(--brand); }
 .page-stats {
   font-size: 0.95rem;
   color: var(--accent);

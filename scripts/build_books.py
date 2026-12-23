@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS books (
     title        TEXT NOT NULL,
     author_first TEXT,
     author_last  TEXT,
-    review_count INTEGER NOT NULL DEFAULT 0,
+    review_count INTEGER NOT NULL DEFAULT 0,  -- every entry, contributions included
+    contribution_count INTEGER NOT NULL DEFAULT 0,
     first_year   TEXT,
     last_year    TEXT
 );
@@ -113,6 +114,8 @@ def rebuild(verbose=False, *, snapshot=None):
     with closing(db._connect(timeout=60)) as conn, conn:
         conn.row_factory = sqlite3.Row
         conn.executescript(_SCHEMA)
+        if "contribution_count" not in [r[1] for r in conn.execute("PRAGMA table_info(books)")]:
+            conn.execute("ALTER TABLE books ADD COLUMN contribution_count INTEGER NOT NULL DEFAULT 0")
         conn.execute("BEGIN IMMEDIATE")
         stats = _rebuild(conn, verbose)
         # Other connections cannot write during BEGIN IMMEDIATE. The
@@ -166,7 +169,8 @@ def _rebuild(conn, verbose):
     updates = []
     groups = {}
     for r in conn.execute("""SELECT id, book_key, book_title t, book_author_first_name f,
-                                    book_author_last_name l, publication_date d
+                                    book_author_last_name l, publication_date d,
+                                    CASE WHEN entry_type='symposium' THEN symposium_group END s
                              FROM reviews"""):
         role = (r["l"] or "").strip().lower() in role_words
         key = None if role else book_key(r["t"], r["l"])
@@ -180,7 +184,7 @@ def _rebuild(conn, verbose):
         old_key = r["book_key"]
         if g is None:
             g = groups[key] = {"title": title, "f": r["f"] or "", "l": r["l"] or "",
-                               "n": 1, "lo": year, "hi": year, "old": {}}
+                               "n": 1, "lo": year, "hi": year, "old": {}, "sym": {}}
             g["old"][old_key] = 1
         else:
             g["old"][old_key] = g["old"].get(old_key, 0) + 1
@@ -191,6 +195,8 @@ def _rebuild(conn, verbose):
             if year:
                 g["lo"] = min(g["lo"] or year, year)
                 g["hi"] = max(g["hi"] or year, year)
+        if r["s"]:
+            g["sym"][r["s"]] = g["sym"].get(r["s"], 0) + 1
 
     for key, group in groups.items():
         for old, count in group["old"].items():
@@ -212,7 +218,9 @@ def _rebuild(conn, verbose):
             prior.insert(0, make_slug(g["title"], g["l"], taken))
         slug = prior[0] if prior else make_slug(g["title"], g["l"], taken)
         redirects += [(old, slug) for old in prior[1:]]
-        rows.append((key, slug, g["title"], g["f"], g["l"], g["n"], g["lo"], g["hi"]))
+        rows.append((key, slug, g["title"], g["f"], g["l"], g["n"],
+                     # One contribution alone is listed with the reviews, as on the book page.
+                     sum(n for n in g["sym"].values() if n > 1), g["lo"], g["hi"]))
 
     # Stamp the key onto each review: the page must be one indexed lookup,
     # not a scan and re-normalise of 227k rows per request.
@@ -227,8 +235,8 @@ def _rebuild(conn, verbose):
                      [(o, n) for o, n in redirects if o not in live])
     conn.execute("DELETE FROM books")
     conn.executemany("""INSERT INTO books
-        (book_key, slug, title, author_first, author_last, review_count, first_year, last_year)
-        VALUES (?,?,?,?,?,?,?,?)""", rows)
+        (book_key, slug, title, author_first, author_last, review_count, contribution_count, first_year, last_year)
+        VALUES (?,?,?,?,?,?,?,?,?)""", rows)
     # A redirect never shadows a live page or points at one that's gone
     conn.execute("DELETE FROM book_slug_redirects WHERE old_slug IN (SELECT slug FROM books)"
                  " OR new_slug NOT IN (SELECT slug FROM books)")

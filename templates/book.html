@@ -18,7 +18,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='discover3') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='counts1') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
     <script type="application/ld+json">{{ jsonld | safe }}</script>
 </head>
@@ -31,7 +31,7 @@
 
     <h1 class="page-title">{{ book.title }}</h1>
     <p class="page-stats">
-        {% if byline %}by {{ byline }} &middot; {% endif %}{{ review_count_text }}{% if years %} &middot; {{ years }}{% endif %}
+        {% if byline %}by {{ byline }} &middot; {% endif %}{% if symposia %}{% if reviews %}<a href="#reviews">{{ reviews | length }} review{{ '' if reviews | length == 1 else 's' }}</a> and {% endif %}{% if symposia | length == 1 %}<a href="#{{ symposia[0].anchor }}">1 symposium</a>{% else %}<a href="#{{ symposia[0].anchor }}">{{ symposia | length }} symposia</a>{% endif %} ({{ symposia | sum(attribute='size') }} contributions){% else %}{{ review_count_text }}{% endif %}{% if years %} &middot; {{ years }}{% endif %}
     </p>
 
     <div class="book-actions">
@@ -45,7 +45,7 @@
 
     {% macro row(r, contribution=false) %}
                 <tr data-access="{{ r.access }}">
-                    <td><span class="mobile-only">{{ '' if contribution else 'Reviewed by ' }}</span>{% if r.link %}<a href="{{ r.link }}" rel="nofollow">{{ r.reviewer or r.role or "Review" }}</a>{% else %}{{ r.reviewer or r.role or "—" }}{% endif %}{% if r.role and r.reviewer %} <span class="role">{{ r.role }}</span>{% endif %}
+                    <td><span class="mobile-only">{{ 'Reviewed by ' if r.reviewer and not contribution else '' }}</span>{% if r.link %}<a href="{{ r.link }}" rel="nofollow">{{ r.reviewer or r.role or "Reviewer not recorded" }}</a>{% else %}{{ r.reviewer or r.role or "Reviewer not recorded" }}{% endif %}{% if r.role and r.reviewer %} <span class="role">{{ r.role }}</span>{% endif %}
                     {%- if contribution and r.title %}<span class="contribution">{{ r.title }}</span>{% endif %}</td>
                     {% if not contribution %}<td><a href="/journal/{{ r.journal | url_encode }}">{{ r.journal }}</a>{% if r.citation %}<span class="cite">, {{ r.citation }}</span>{% endif %}</td>
                     <td class="date">{{ r.date }}</td>{% endif %}
@@ -54,8 +54,8 @@
     {% endmacro %}
 
     {% if reviews %}
-    <section class="book-section">
-    {% if symposia %}<h2 class="page-subtitle">Reviews ({{ reviews | length }})</h2>{% endif %}
+    <section class="book-section" id="reviews">
+    {% if symposia %}<h2 class="page-subtitle">Reviews (<span data-total="{{ reviews | length }}">{{ reviews | length }}</span>)</h2>{% endif %}
     <div class="table-wrap">
         <table class="seo-table review-table book-reviews">
             <thead>
@@ -77,7 +77,7 @@
     {% for s in symposia %}
     <section class="book-section symposium" id="{{ s.anchor }}">
     <h2 class="page-subtitle">Symposium in <a href="/journal/{{ s.journal | url_encode }}"><em>{{ s.journal }}</em></a>{% if s.date %}, {{ s.date }}{% endif %} <a class="anchor" href="#{{ s.anchor }}" aria-label="Link to this symposium">#</a></h2>
-    <p class="muted">{{ s.entries | length }} contributions</p>
+    <p class="muted"><span data-total="{{ s.size }}">{{ s.size }}</span> contributions</p>
     <div class="table-wrap">
         <table class="seo-table review-table book-reviews">
             <thead><tr><th scope="col">Contribution</th><th scope="col">Access</th></tr></thead>
@@ -99,7 +99,7 @@
     <h2 class="page-subtitle">Also by {{ byline }}</h2>
     <ul class="plain-list">
         {% for b in also_by %}
-        <li><a href="/book/{{ b.slug }}">{{ b.title }}</a> <span class="muted">({{ b.review_count }} review{{ '' if b.review_count == 1 else 's' }})</span></li>
+        <li><a href="/book/{{ b.slug }}">{{ b.title }}</a> <span class="muted">({{ count_label(b.review_count, b.contribution_count) }})</span></li>
         {% endfor %}
     </ul>
     {% endif %}
@@ -136,6 +136,8 @@
                 if (!row.hidden) shown += 1;
             });
             section.hidden = !shown;
+            var count = section.querySelector("[data-total]");
+            if (count) count.textContent = on ? shown + " of " + count.dataset.total : count.dataset.total;
         });
     });
 })();

@@ -71,6 +71,30 @@ class Page(unittest.TestCase):
         self.assertIn("Show known open-access reviews (1)", html)
         self.assertNotIn("[Précis]", html)
 
+    def test_reviews_and_contributions_are_counted_apart(self):
+        (slug, _, _), = self.book()
+        html = self.client.get("/book/" + slug).get_data(as_text=True)
+        self.assertIn('<a href="#reviews">1 review</a> and '
+                      '<a href="#symposium-philosophical-studies-2026-good-as-usual">1 symposium</a> (4 contributions)', html)
+        self.assertIn('<span data-total="4">4</span> contributions', html)
+        self.assertIn('(<span data-total="1">1</span>)', html)
+        rows = self.client.get("/api/reviews?group=book&author=Williamson").get_json()["reviews"]
+        self.assertEqual({r["book_counts"] for r in rows}, {"1 review, 4 symposium contributions"})
+        self.assertEqual(sorted(r["contributes"] for r in rows), [False] + [True] * 4)
+
+    def test_labels(self):
+        self.assertEqual(app.count_label(1), "1 review")
+        self.assertEqual(app.count_label(1200, 0), "1,200 reviews")
+        self.assertEqual(app.count_label(4, 4), "4 symposium contributions")
+
+    def test_a_missing_reviewer_says_so(self):
+        self.add("", kind="review")
+        build_books.rebuild()
+        (slug, _, _), = self.book()
+        html = self.client.get("/book/" + slug).get_data(as_text=True)
+        self.assertIn(">Reviewer not recorded</a>", html)
+        self.assertNotIn("Reviewed by </span>Reviewer", html)
+
     def test_old_addresses_still_lead_to_the_book(self):
         with closing(db._connect()) as c, c:
             c.execute("DELETE FROM reviews WHERE reviewer_last_name IN ('Dreier','Ordinary','Editor')")

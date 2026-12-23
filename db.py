@@ -1448,7 +1448,7 @@ def get_books_by_author(author_first, author_last, exclude_slug="", limit=8):
     if not last or not any(len(word) > 1 for word in re.findall(r"[^\W\d_]+", first)):
         return []
     return [dict(r) for r in _get_read_conn().execute(
-        """SELECT slug,title,author_first,author_last,review_count FROM books
+        """SELECT slug,title,author_first,author_last,review_count,contribution_count FROM books
            WHERE lower(author_last)=lower(?) AND lower(rtrim(trim(author_first),'.'))=lower(?)
            AND slug<>? ORDER BY review_count DESC,title LIMIT ?""",
         (last, first, exclude_slug, limit))]
@@ -1613,7 +1613,7 @@ def count_sources() -> int:
 
 
 def book_links_for_reviews(book_keys, min_reviews: int = 2):
-    """Map book_key -> (slug, review_count) for books worth linking to.
+    """Map book_key -> (slug, review_count, contribution_count) for books worth linking to.
 
     A listing row links to its book page only when the book has other reviews:
     for a book reviewed once, the book page repeats the row the reader is
@@ -1627,10 +1627,10 @@ def book_links_for_reviews(book_keys, min_reviews: int = 2):
     for i in range(0, len(keys), 400):
         chunk = keys[i:i + 400]
         ph = ",".join("?" * len(chunk))
-        for k, slug, n in conn.execute(
-                f"SELECT book_key, slug, review_count FROM books "
+        for k, slug, n, contributions in conn.execute(
+                f"SELECT book_key, slug, review_count, contribution_count FROM books "
                 f"WHERE review_count >= ? AND book_key IN ({ph})", [min_reviews, *chunk]):
-            out[k] = (slug, n)
+            out[k] = (slug, n, contributions)
     return out
 
 

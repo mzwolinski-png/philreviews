@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='discover3') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='counts1') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
     <script type="application/ld+json">
     {
@@ -61,9 +61,9 @@
             <tbody>
                 {% for r in reviews %}
                 <tr>
-                    <td>{% if r.link %}<a href="{{ r.link }}">{{ r.title }}</a>{% elif r.work_slug %}<a class="title-link" href="/book/{{ r.work_slug }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.book_slug %} <a class="book-count" href="/book/{{ r.book_slug }}" title="All reviews of this book">{{ r.book_reviews }} reviews</a>{% endif %}{% if r.citation %}<br><small class="muted">{{ r.citation }}</small>{% endif %}</td>
+                    <td>{% if r.link %}<a href="{{ r.link }}">{{ r.title }}</a>{% elif r.work_slug %}<a class="title-link" href="/book/{{ r.work_slug }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.book_slug %} <a class="book-count" href="/book/{{ r.book_slug }}" title="Everything on this book">{{ r.book_counts }}</a>{% endif %}{% if r.citation %}<br><small class="muted">{{ r.citation }}</small>{% endif %}</td>
                     <td>{{ r.author }}</td>
-                    <td class="reviewer"><span class="mobile-only">Reviewed by </span>{{ r.reviewer or "—" }}</td>
+                    <td class="reviewer">{% if r.reviewer %}<span class="mobile-only">Reviewed by </span>{{ r.reviewer }}{% else %}<span class="muted">Reviewer not recorded</span>{% endif %}</td>
                     <td class="date"><span>{{ r.date_label }}</span><span class="mobile-only access-note">{{ r.access or "Access unknown" }}</span></td>
                 </tr>
                 {% endfor %}

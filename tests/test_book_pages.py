@@ -221,7 +221,7 @@ class BookPageReach(unittest.TestCase):
     def test_listings_link_to_book_pages(self):
         for url in ("/journal/Ethics", "/subfield/ethics"):
             html = self.c.get(url).get_data(as_text=True)
-            m = re.search(r'class="book-count" href="/book/[^"]+"[^>]*>(\d+) reviews', html)
+            m = re.search(r'class="book-count" href="/book/[^"]+"[^>]*>(\d+) (?:reviews|symposium contributions)<', html)
             self.assertTrue(m, url)
             self.assertGreaterEqual(int(m.group(1)), 2)
 

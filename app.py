@@ -5,7 +5,7 @@ import secrets
 from datetime import date, datetime, timezone
 import threading
 import time
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from contextlib import closing
 from email.utils import format_datetime
 from urllib.parse import quote, quote_plus, urlsplit
@@ -290,16 +290,28 @@ def normalize_rows(rows):
 BOOK_PAGE_MIN_REVIEWS = 2
 
 
+def count_label(entries, contributions=0):
+    """"13 reviews, 11 symposium contributions": the two are never added together."""
+    reviews = entries - contributions
+    parts = []
+    if reviews or not contributions:
+        parts.append(f"{reviews:,} review{'' if reviews == 1 else 's'}")
+    if contributions:
+        parts.append(f"{contributions:,} symposium contribution{'' if contributions == 1 else 's'}")
+    return ", ".join(parts)
+
+
 def with_book_links(rows):
     """normalize() a page of rows and attach each row's book page, if it has one."""
     links = db.book_links_for_reviews([r.get("book_key") for r in rows],
                                       min_reviews=1)
     out = []
     for r, item in zip(rows, normalize_rows(rows)):
-        slug, n = links.get(r.get("book_key") or "", (None, 0))
+        slug, n, contributions = links.get(r.get("book_key") or "", (None, 0, 0))
         item["work_slug"] = slug  # navigation and alerts include singletons
         item["book_slug"] = slug if n >= BOOK_PAGE_MIN_REVIEWS else None
         item["book_reviews"] = n
+        item["book_counts"] = count_label(n, contributions)
         out.append(item)
     return out
 
@@ -310,12 +322,18 @@ def review_page(result):
 
     groups = {r["symposium_group"] for r in reviews
               if r["type"] == "symposium" and r["symposium_group"]}
-    contributions = {g: normalize_rows(rows)
-                     for g, rows in db.get_symposium_peers_batch(groups).items()}
+    peers = db.get_symposium_peers_batch(groups)
+    contributions = {g: normalize_rows(rows) for g, rows in peers.items()}
     for rev in reviews:
         group = rev["symposium_group"]
         if rev["type"] == "symposium" and group in contributions:
             rev["peers"] = [p for p in contributions[group] if p["id"] != rev["id"]]
+    # As on the book page: a contribution is one of several on the same book.
+    on_book = Counter((r["symposium_group"], r["book_key"])
+                      for rows in peers.values() for r in rows)
+    for raw, rev in zip(result["reviews"], reviews):
+        rev["contributes"] = (rev["type"] == "symposium" and
+                              on_book[(raw.get("symposium_group"), raw.get("book_key"))] > 1)
 
     return {
         "reviews": reviews,
@@ -878,7 +896,7 @@ def book_page(slug):
 
     # One contribution is not a symposium on this book: list it with the reviews.
     symposia = [{"anchor": db.symposium_anchor(g), "journal": items[0]["journal"],
-                 "date": _month_of(rows, items), "entries": sorted(items, key=_contribution_order)}
+                 "date": _month_of(rows, items), "entries": sorted(items, key=_contribution_order), "size": len(items)}
                 for g, items in groups.items() if len(items) > 1]
     grouped = {e["id"] for s in symposia for e in s["entries"]}
     reviews = [e for e in entries if e["id"] not in grouped]
@@ -939,7 +957,7 @@ def book_page(slug):
         subfields=[(c, SUBFIELD_NAMES[c]) for c in seen_subfields],
         also_by=also_by, namesakes=namesakes, jsonld=json.dumps(jsonld, ensure_ascii=False),
         indexable=len(entries) >= BOOK_PAGE_MIN_REVIEWS,
-        BASE_URL=BASE_URL)
+        count_label=count_label, BASE_URL=BASE_URL)
 
 
 @app.route("/journals")
