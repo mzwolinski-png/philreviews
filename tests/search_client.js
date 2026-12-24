@@ -115,6 +115,38 @@ async function run() {
   location.hash = "";
   await listeners.DOMContentLoaded();
   assert.equal(requests.length, 2);
+  // Dynamic titles, expanded actions and symposium peers use the same
+  // classification as the server. Internal navigation stays unmarked.
+  const tbody = fields["review-tbody"];
+  const row = {...element(), dataset: {id: "1"}};
+  const find = {...element(), dataset: {title: "Private"}};
+  tbody.querySelectorAll = selector => {
+    if (selector === ".review-row") return [row];
+    if (selector === ".find-book-link") return [find];
+    return [];
+  };
+  tbody.querySelector = element;
+  fields["initial-page"].textContent = JSON.stringify({
+    page: 1, total: 3, per_page: 25, total_pages: 1,
+    reviews: [
+      {id: 1, type: "symposium", title: "Panel", link: "https://example.org/panel",
+       peers: [{type: "symposium", link: "https://example.org/peer"},
+               {type: "symposium", link: "https://example.org/find", link_search: true}]},
+      {id: 2, type: "review", title: "Book", link: "https://example.org/review"},
+      {id: 3, type: "review", title: "Other", work_slug: "other"}
+    ]
+  });
+  await listeners.DOMContentLoaded();
+  assert.match(tbody.innerHTML, /review" data-pr-link="review"/);
+  assert.match(tbody.innerHTML, /href="\/book\/other">/);
+  row.click({target: {closest: () => null}});
+  assert.equal(tbody.innerHTML.match(/data-pr-link="symposium"/g).length, 3);
+  assert.match(tbody.innerHTML, /find" data-pr-link="lookup"/);
+  let titleSearches = 0;
+  context.window.philClicks = {titleSearch: () => titleSearches++};
+  fields["advanced-panel"].classList.contains = () => true;
+  find.keydown({key: "Enter", preventDefault() {}, stopPropagation() {}});
+  assert.equal(titleSearches, 1);
   console.log("Search client checks passed");
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

@@ -216,7 +216,7 @@
             <tbody id="review-tbody">
             {% for r in initial_reviews|default([]) %}
                 <tr class="review-row" data-id="{{ r.id }}">
-                    <td>{% if r.link %}<a class="title-link" href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a>{% elif r.work_slug %}<a class="title-link" href="/book/{{ r.work_slug }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.book_slug %} <a class="book-count" href="/book/{{ r.book_slug }}" title="Everything on this book">{{ r.book_counts }}</a>{% endif %}{% if r.citation %}<br><small class="muted">{{ r.citation }}</small>{% endif %}</td>
+                    <td>{% if r.link %}<a class="title-link" href="{{ r.link }}" data-pr-link="{{ r | review_link_kind }}" target="_blank" rel="noopener">{{ r.title }}</a>{% elif r.work_slug %}<a class="title-link" href="/book/{{ r.work_slug }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.book_slug %} <a class="book-count" href="/book/{{ r.book_slug }}" title="Everything on this book">{{ r.book_counts }}</a>{% endif %}{% if r.citation %}<br><small class="muted">{{ r.citation }}</small>{% endif %}</td>
                     <td>{{ r.author }}</td>
                     <td class="reviewer">{{ by.cell(r) }}</td>
                     <td>{{ r.journal }}</td>
@@ -354,8 +354,8 @@ document.querySelector('.subfield-checkboxes').addEventListener('change', functi
 {% include 'footer.html' %}
 
 <script type="application/json" id="initial-page">{{ initial_page | tojson }}</script>
-<script src="{{ url_for('static', filename='follow.js', v='symposia3') }}"></script>
-<script src="{{ url_for('static', filename='app.js', v='people1') }}"></script>
+<script src="{{ url_for('static', filename='follow.js', v='clicks1') }}"></script>
+<script src="{{ url_for('static', filename='app.js', v='clicks1') }}"></script>
 
 {% include 'theme_toggle.html' %}
 </body>

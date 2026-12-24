@@ -62,7 +62,7 @@
             <tbody>
                 {% for r in reviews %}
                 <tr>
-                    <td>{% if r.link %}<a href="{{ r.link }}">{{ r.title }}</a>{% elif r.work_slug %}<a class="title-link" href="/book/{{ r.work_slug }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.book_slug %} <a class="book-count" href="/book/{{ r.book_slug }}" title="Everything on this book">{{ r.book_counts }}</a>{% endif %}{% if r.citation %}<br><small class="muted">{{ r.citation }}</small>{% endif %}</td>
+                    <td>{% if r.link %}<a href="{{ r.link }}" data-pr-link="{{ r | review_link_kind }}">{{ r.title }}</a>{% elif r.work_slug %}<a class="title-link" href="/book/{{ r.work_slug }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.book_slug %} <a class="book-count" href="/book/{{ r.book_slug }}" title="Everything on this book">{{ r.book_counts }}</a>{% endif %}{% if r.citation %}<br><small class="muted">{{ r.citation }}</small>{% endif %}</td>
                     <td>{{ r.author }}</td>
                     <td class="reviewer">{{ by.cell(r) }}</td>
                     <td><a href="/journal/{{ r.journal | url_encode }}">{{ r.journal | strip_the }}</a></td>

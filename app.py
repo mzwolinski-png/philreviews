@@ -238,7 +238,8 @@ def normalize(record, cite=None):
                       record.get("reviewer_last_name", "")])
     )
     link = record.get("review_link") or ""
-    link_search = False
+    # Some older records store the fallback search itself.
+    link_search = bool(re.match(r"^https?://(?:www\.)?google\.com/search(?:[/?#]|$)", link, re.I))
     citation = ""
     if _is_database_link(link):
         # These links resolve to a subscription database (no public access):
@@ -274,6 +275,13 @@ def normalize(record, cite=None):
         "subfield": record.get("subfield_primary") or "",
         "subfield2": record.get("subfield_secondary") or "",
     }
+
+
+@app.template_filter("review_link_kind")
+def review_link_kind(item):
+    if item["link_search"]:
+        return "lookup"
+    return "symposium" if item["type"] == "symposium" else "review"
 
 
 def normalize_rows(rows):
@@ -987,6 +995,7 @@ def book_page(slug):
             # normalize() never hands back a subscription-database link
             "link": item["link"],
             "link_search": item["link_search"],
+            "type": item["type"],
             "citation": item["citation"],
             "role": db.split_symposium_label(r.get("book_title"))[1],
             "title": item["contribution"],

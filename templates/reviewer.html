@@ -28,7 +28,7 @@
         <li>{% if r.work_slug %}<a href="/book/{{ r.work_slug }}">{{ r.work_title or r.title }}</a>{% else %}<strong>{{ r.title }}</strong>{% endif %}{% if r.author %} <span class="by">{{ r.author }}</span>{% endif %}{% if r.role %} <span class="role">{{ r.role }}</span>{% endif %}
             {% if r.contribution %}<span class="contribution">{{ r.contribution }}</span>{% endif %}
             <div class="muted"><em>{{ r.journal }}</em>{% if r.citation %}, {{ r.citation }}{% endif %}{% if r.date_label %}, {{ r.date_label }}{% endif %} &middot; {{ r.access or "Access unknown" }}{% if r.reviewer | replace('.', '') != bare | replace('.', '') %} &middot; signed {{ r.reviewer }}{% endif %}</div>
-            {% if r.link %}<a class="read-link" href="{{ r.link }}" rel="nofollow">{{ "Find it" if r.link_search else "Read review" if r.type != "symposium" else "Read" }}&nbsp;&#8599;</a>{% endif %}</li>
+            {% if r.link %}<a class="read-link" href="{{ r.link }}" data-pr-link="{{ r | review_link_kind }}" rel="nofollow">{{ "Find it" if r.link_search else "Read review" if r.type != "symposium" else "Read" }}&nbsp;&#8599;</a>{% endif %}</li>
 {% endmacro %}
 <div class="container discover">
     <nav class="breadcrumb"><a href="/">Home</a> &rsaquo; Reviewer</nav>

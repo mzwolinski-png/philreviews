@@ -836,13 +836,18 @@
       }
     }
 
+    function reviewHref(r) {
+      const kind = r.link_search ? "lookup" : r.type === "symposium" ? "symposium" : "review";
+      return 'href="' + esc(r.link) + '" data-pr-link="' + kind + '"';
+    }
+
     function reviewRow(r) {
       let html = "";
       const expanded = state.expandedId === r.id;
       html += '<tr class="review-row' + (expanded ? " expanded" : "") + '" data-id="' + r.id + '">';
       html += "<td>";
       if (r.link) {
-        html += '<a class="title-link" href="' + esc(r.link) + '" target="_blank" rel="noopener">' + esc(r.title) + "</a>";
+        html += '<a class="title-link" ' + reviewHref(r) + ' target="_blank" rel="noopener">' + esc(r.title) + "</a>";
       } else if (r.work_slug) {
         html += '<a class="title-link" href="/book/' + encodeURIComponent(r.work_slug) + '">' + esc(r.title) + '</a>';
       } else {
@@ -888,7 +893,7 @@
         if (r.link) {
           const readLabel = r.link_search ? "Search for this review"
             : (r.type === "symposium" ? "Read Contribution" : "Read Review");
-          html += '<a class="read-link" href="' + esc(r.link) + '" target="_blank" rel="noopener">' + readLabel + ' &rarr;</a> ';
+          html += '<a class="read-link" ' + reviewHref(r) + ' target="_blank" rel="noopener">' + readLabel + ' &rarr;</a> ';
         }
         if (r.work_slug) html += '<a class="read-link" href="/book/' + encodeURIComponent(r.work_slug) + '">Book details &amp; reviews &rarr;</a> ';
         else if (r.title) html += '<a class="read-link find-book-link" tabindex="0" role="link" data-title="' + esc(r.title) + '">Search by title &rarr;</a> ';
@@ -901,7 +906,7 @@
             html += "<li>" + esc(p.reviewer);
             if (name) html += (p.reviewer ? ' &mdash; ' : '') + '&ldquo;' + esc(name) + '&rdquo;';
             if (role) html += ' ' + esc(role);
-            if (p.link) html += ' <a href="' + esc(p.link) + '" target="_blank" rel="noopener">Read &rarr;</a>';
+            if (p.link) html += ' <a ' + reviewHref(p) + ' target="_blank" rel="noopener">Read &rarr;</a>';
             html += "</li>";
           });
           html += "</ul></div>";
@@ -979,6 +984,7 @@
     els.tbody.querySelectorAll(".find-book-link").forEach((a) => {
       onActivate(a, (e) => {
         e.stopPropagation();
+        if (window.philClicks) window.philClicks.titleSearch();
         const title = a.dataset.title;
         clearFilters();
         els.titleFilter.value = title;
@@ -1030,15 +1036,6 @@
         state.expandedId = null;
         syncToUrl();
         fetchAndRender();
-      });
-    });
-
-    els.tbody.querySelectorAll(".read-link").forEach((a) => {
-      a.addEventListener("click", () => {
-        if (typeof goatcounter !== "undefined" && goatcounter.count) {
-          const label = a.closest(".detail-row").previousElementSibling.querySelector("td").textContent || "unknown";
-          goatcounter.count({ path: "click-" + label, event: true });
-        }
       });
     });
 

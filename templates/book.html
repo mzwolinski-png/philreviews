@@ -50,7 +50,7 @@
                     {% if not contribution %}<td><a href="/journal/{{ r.journal | url_encode }}">{{ r.journal }}</a>{% if r.citation %}<span class="cite">, {{ r.citation }}</span>{% endif %}</td>
                     <td class="date">{{ r.date }}</td>{% endif %}
                     <td>{{ r.access or "Access unknown" }}</td>
-                    <td class="read">{% if r.link %}<a href="{{ r.link }}" rel="nofollow">{{ "Find it" if r.link_search else "Read" if contribution else "Read review" }}&nbsp;&#8599;</a>{% endif %}</td>
+                    <td class="read">{% if r.link %}<a href="{{ r.link }}" data-pr-link="{{ r | review_link_kind }}" rel="nofollow">{{ "Find it" if r.link_search else "Read" if contribution else "Read review" }}&nbsp;&#8599;</a>{% endif %}</td>
                 </tr>
     {% endmacro %}
 
@@ -117,7 +117,7 @@
 {% include 'footer.html' %}
 
 {% include 'theme_toggle.html' %}
-<script src="{{ url_for('static', filename='follow.js', v='symposia3') }}"></script>
+<script src="{{ url_for('static', filename='follow.js', v='clicks1') }}"></script>
 <script>
 (function () {
     var button = document.getElementById("book-alert");

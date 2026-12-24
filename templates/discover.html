@@ -68,7 +68,7 @@
     <h2 class="page-subtitle" id="open-access">Recent open-access reviews</h2>
     <ul class="plain-list">
         {% for r in open_reviews %}
-        <li>{% if r.link %}<a href="{{ r.link }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.author %} <span class="by">{{ r.author }}</span>{% endif %}
+        <li>{% if r.link %}<a href="{{ r.link }}" data-pr-link="{{ r | review_link_kind }}">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}{% if r.author %} <span class="by">{{ r.author }}</span>{% endif %}
             <div class="muted">{% if r.reviewer %}{{ r.reviewer }}, {% endif %}<em>{{ r.journal }}</em>, {{ r.date_label }}</div></li>
         {% endfor %}
     </ul>

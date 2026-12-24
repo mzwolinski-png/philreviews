@@ -11,6 +11,7 @@ templates/**
 !static/
 static/**
 !static/app.js
+!static/clicks.js
 !static/follow.js
 !static/favicon.svg
 !static/logo.svg
