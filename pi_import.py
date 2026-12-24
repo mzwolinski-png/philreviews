@@ -45,6 +45,16 @@ DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reviews.db")
 
 PI_JOURNAL_MAP = {
     # 1995-2002 exports (added 2026-12-23), matched to our names by ISSN
+    # its name until 1994; the journal files every volume as Philosophy in Review
+    "Canadian Philosophical Reviews": "Philosophy in Review",
+    'Foro Interno: Anuario de Teoría Política': 'Foro Interno',
+    'Instantes y Azares Escrituras nietzscheanas': 'Instantes y Azares: Escrituras Nietzscheanas',
+    'SATS: Nordic Journal of Philosophy(Subtitle changed to Northern European Journal of Philosophy)': 'SATS - Northern European Journal of Philosophy',
+    'Carmina Philosophiae: Journal of the International Boethius Society': 'Carmina Philosophiae',
+    'Cognitio: Revista de Filosofia': 'Cognitio - Revista de Filosofia',
+    'Enfoques: Revista de la Universidad Adventista del Plata': 'Enfoques (15146006)',
+    'Florida Philosophical Review: The Journal of the Florida Philosophical Association': 'Florida Philosophical Review',
+    'Sztuka i Filozofia/Art and Philosophy': 'Art & Philosophy / Sztuka i Filozofia',
     'Heythrop Journal: A Bimonthly Review of Philosophy and Theology': 'The Heythrop Journal',
     'Philosophy East and West: A Quarterly of Comparative Philosophy': 'Philosophy East and West',
     'Minds and Machines: Journal for Artificial Intelligence, Philosophy, and Cognitive Science': 'Minds and Machines',
