@@ -6,6 +6,7 @@ they live here as standalone, unit-testable functions.
 """
 
 import html
+import os
 import re
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote
@@ -2302,7 +2303,8 @@ def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = Non
     if review_colon_match:
         author_str = review_colon_match.group(1).strip()
         book_title = review_colon_match.group(2).strip()
-        if _looks_like_author_name(author_str) and len(book_title) > 3:
+        if (_looks_like_author_name(author_str) and _opens_with_given_name(author_str)
+                and len(book_title) > 3):
             is_edited = bool(re.search(r'\beds?\.?\b|\beditors?\b', author_str, re.IGNORECASE))
             author_clean = re.sub(r',?\s*\beds?\.?\s*$', '', author_str,
                                   flags=re.IGNORECASE).strip()
@@ -2317,6 +2319,10 @@ def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = Non
                     'needs_doi_scrape': False,
                     'format': 'review_colon_author_title',
                 }
+        # "Review: Title: Subtitle" names no author (Mind, BJA)
+        _whole = re.sub(r'<[^>]+>', '', re.sub(r'^Review:\s*', '', stripped)).strip()
+        if len(_whole) > 5 and not re.search(r'\d\s*pp\b|\bPp?\.|ISBN|\bby\b|\bPress\b', _whole):
+            return _title_only(_whole, 'review_colon_title_only')
 
     # --- Format P: "Author's Title" or "Review of Author's Title" (EJPE style) ---
     # E.g. "Julian Reiss's Philosophy of economics: a contemporary introduction. Routledge, 2013"
@@ -2354,7 +2360,12 @@ def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = Non
         book_title = re.split(r'\.\s+(?:ISBN|pp\b|\d+\s*pp|\d{4}\b)', book_title)[0].strip()
         book_title = re.split(r',\s+\d+\s*pp\b', book_title)[0].strip()
         book_title = re.sub(r'[.,]\s*$', '', book_title).strip()
-        if _looks_like_author_name(author_str) and book_title and len(book_title) > 3:
+        # "Reading Frege's Grundgesetze" is a title, not a book by Reading Frege
+        if (_looks_like_author_name(author_str) and not _opens_with_given_name(author_str)
+                and possessive_input == stripped and not re.search(r'<|\bby\b|\d\s*pp\b|ISBN|\bPress\b', stripped)):
+            return _title_only(re.sub(r'^of\s+', '', stripped), 'possessive_title_only')
+        if (_looks_like_author_name(author_str) and _opens_with_given_name(author_str)
+                and not _title_by_tail(stripped) and book_title and len(book_title) > 3):
             is_edited = bool(re.search(r'\beds?\.?\b|\beditors?\b', author_str, re.IGNORECASE))
             first, last, has_multiple = _extract_first_author(author_str)
             if last:
@@ -2531,8 +2542,18 @@ def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = Non
                            'during', 'how', 'why', 'what', 'when', 'where'}
         cand_lower = {w.lower() for w in cand_author.split()}
         has_function_word = bool(cand_lower & _function_words)
-        if (_looks_like_author_name(cand_author) and 2 <= len(cand_author.split()) <= 6
-                and len(cand_title) > 5 and not has_function_word):
+        _shape = (_looks_like_author_name(cand_author) and 2 <= len(cand_author.split()) <= 6
+                  and len(cand_title) > 5 and not has_function_word)
+        # "Leo Baeck: Teacher of Theresienstadt by Albert H. Friedlander"
+        _tail = _title_by_tail(stripped)
+        if _shape and not _tail and not _opens_with_given_name(cand_author):
+            # leave out a byline or imprint that follows the title
+            _head = re.split(r'\s+(?:by|BY|(?:edited|ed\.|eds\.)\s+by)\s+|\s*\((?=[^)]*(?:Press|\d{4}))'
+                             r'|\.\s+(?=[A-ZÀ-Þ][\w .]+[:,])|,\s+(?=[^,]*(?:Press|Publish|Verlag|Routledge))',
+                             re.sub(r'<[^>]+>', '', stripped))[0]
+            if ':' in _head and len(_head) < 220:
+                return _title_only(_head.rstrip(' .,'), 'colon_title_only')
+        elif _shape and not _tail:
             is_edited = bool(re.search(r'\beds?\.?\b|\beditors?\b', cand_author, re.IGNORECASE))
             author_clean = re.sub(r',?\s*\beds?\.?\s*$', '', cand_author,
                                   flags=re.IGNORECASE).strip()
@@ -2553,6 +2574,17 @@ def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = Non
     if ee_by_match:
         cand_title = ee_by_match.group(1).strip()
         cand_author = ee_by_match.group(2).strip()
+        _tail = _title_by_tail(stripped)
+        if _tail:                       # the last "by", not the first
+            cand_title, cand_author = _tail
+        # "by Romanus Cessario, O.P.": the order follows the surname
+        _order = re.search(r',\s*((?:[A-Z]\.\s?){2,4})$', cand_author)
+        if _order and _looks_like_author_name(cand_author[:_order.start()]) and len(cand_title) > 5:
+            _f, _, _l = cand_author[:_order.start()].strip().rpartition(' ')
+            return {'book_title': cand_title, 'book_author_first': _f,
+                    'book_author_last': _l + ', ' + _order.group(1).replace(' ', ''),
+                    'is_edited_volume': False, 'has_multiple_authors': False,
+                    'needs_doi_scrape': False, 'format': 'ee_author_title'}
         if _looks_like_author_name(cand_author) and len(cand_title) > 5:
             is_edited = bool(re.search(r'\beds?\.?\b|\beditors?\b', cand_author, re.IGNORECASE))
             author_clean = re.sub(r',?\s*\beds?\.?\s*$', '', cand_author,
@@ -2657,6 +2689,48 @@ _NAME_LOWERCASE = {
     'wa', 'z', 'v', 'am', 'of', 'the',
     'and', 'et', 'with', 'ed', 'eds', 'trans', 'tr', 'jr', 'sr',
 }
+
+
+#: First names of at least two reviewers in the index (one per line).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'given_names.txt'),
+          encoding='utf-8') as _f:
+    _GIVEN_NAMES = frozenset(_f.read().split())
+
+
+def _opens_with_given_name(text: str) -> bool:
+    """Does this start with an initial or a first name people actually have?
+
+    "Sentimental Rules: On the Natural Foundations of Moral Judgment" has the
+    shape of "Author: Title"; only the words tell them apart. Hundreds of titles
+    lost their opening words to that reading (found 2026-12-23).
+    """
+    words = re.sub(r'^(?:(?:Sir|St|Saint|Dr|Prof|Rev|Fr|Lord|Pope)\b\.?\s*)+', '', text or '').split()
+    if not words:
+        return False
+    # "BUBNER, Rüdiger": the given name follows the comma
+    inverted = re.match(r"^[^,]{2,40},\s+([^\s,]+)(?:\s+[A-ZÀ-Þ][\w.’'-]*){0,2}$", text.strip())
+    if inverted and (re.match(r'^[A-ZÀ-Þ]\.', inverted.group(1)) or inverted.group(1).lower() in _GIVEN_NAMES):
+        return True
+    w = words[0].strip('.,;:()')
+    if re.match(r"^[A-ZÀ-Þ]\.", words[0]) or len(w) == 1 or (w.isupper() and len(w) <= 3 and len(words) > 1 and w.lower() not in ('the', 'an', 'on', 'why', 'how')):
+        return True
+    return w.lower() in _GIVEN_NAMES or w.split('-')[0].lower() in _GIVEN_NAMES
+
+
+def _title_only(book_title: str, fmt: str) -> Dict:
+    return {'book_title': book_title.strip(), 'book_author_first': '', 'book_author_last': '',
+            'is_edited_volume': False, 'has_multiple_authors': False,
+            'needs_doi_scrape': True, 'format': fmt}
+
+
+def _title_by_tail(text: str):
+    """("Title: Subtitle", "Author") when the text closes with "by Author"."""
+    m = re.match(r"^(.{6,}?)\s+by\s+([A-ZÀ-Þ][^:]{3,60})$", text)
+    if m and re.search(r'\bby\s+[A-ZÀ-Þ]', m.group(1)):
+        return None                     # two books: "X by A, and: Y by B"
+    if m and _looks_like_author_name(re.sub(r',\s*(?:[A-Z]\.\s?){2,4}$', '', m.group(2))) and _opens_with_given_name(m.group(2)):
+        return m.group(1).strip(), m.group(2).strip()
+    return None
 
 
 def _looks_like_author_name(text: str) -> bool:
