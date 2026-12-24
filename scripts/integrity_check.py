@@ -229,7 +229,9 @@ def run_integrity_check(since=None, dry_run=False):
     conn.row_factory = sqlite3.Row
     cur = conn.cursor()
 
-    where = "WHERE created_at >= ?" if since else ""
+    # Rows a person has approved, or that were loaded from a checked source, are
+    # not scraper output: these rules mangled 340 of them on 2026-12-23.
+    where = "WHERE ifnull(reviewed, 0) = 0" + (" AND created_at >= ?" if since else "")
     params = (since,) if since else ()
     rows = conn.execute(
         f"SELECT id, book_title, book_author_first_name, book_author_last_name, "
@@ -314,10 +316,10 @@ def run_integrity_check(since=None, dry_run=False):
                 r'[,.\s]*£[\d.]+.*$',
                 r'[,.\s]*\$[\d.]+.*$',
                 r'[,.\s]*\d+\s*Seiten.*$',
-                # Trailing publication year — require a real separator (comma/
-                # period/space) before it so we don't chop the second half of a
+                # Trailing publication year — require a comma or full stop
+                # before it ("Armistice 1918" is the title), so we don't chop the second half of a
                 # date range in the title (e.g. "...Modernity, 1723–2023").
-                r'[,.\s]+(?:19|20)\d{2}\s*$',
+                r'[,.]\s*(?:19|20)\d{2}\s*$',
             ]:
                 text = re.sub(pat, '', text, flags=re.I).strip().rstrip(' .,;:/(')
             return text
@@ -364,9 +366,12 @@ def run_integrity_check(since=None, dry_run=False):
             t = new_title
 
         # --- Swapped fields: title has bib info, author has real title ---
-        title_is_bib = bool(re.match(rf'^(?:{_PUBLISHERS}|{_CITIES})', t, re.I)) or \
+        # Whole words, and never when the author field holds a person or people:
+        # "Oxford Studies in Metaethics" and "Gilles Deleuze" (Gill) are titles.
+        title_is_bib = bool(re.match(rf'^(?:{_PUBLISHERS}|{_CITIES})\b', t, re.I)) or \
                        (len(t) < 15 and re.search(r'Press|£|\$|pp\b|Pp\b|University', t, re.I))
-        if title_is_bib and len(author) > 15 and not re.search(r'University|Press', author, re.I):
+        people = all(_is_person_name(p.strip()) for p in re.split(r',\s*|\s+(?:and|&)\s+', author) if p.strip())
+        if title_is_bib and len(author) > 15 and not people and not re.search(r'University|Press', author, re.I):
             new_title = _strip_bib(author)
             if len(new_title) >= 10:
                 changes['book_title'] = new_title

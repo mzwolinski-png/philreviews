@@ -47,5 +47,42 @@ class StripOrderSuffix(unittest.TestCase):
         self.assertIsNone(ic._strip_order_suffix("John", "Smith"))
 
 
+class LeavesGoodRowsAlone(unittest.TestCase):
+    """2026-12-23: a full run retitled Oxford Studies in Metaethics "Russ Shafer-Landau"."""
+
+    def run_on(self, title, first, last, reviewed=0):
+        import sqlite3, tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.db")
+            c = sqlite3.connect(path)
+            c.execute("""create table reviews (id integer primary key, book_title, book_author_first_name, book_author_last_name,
+                reviewer_first_name, reviewer_last_name, publication_source, doi, review_link, created_at, reviewed, entry_type, symposium_group)""")
+            c.execute("insert into reviews values (1,?,?,?,'Ann','Other','Ethics','','', '2026-12-26', ?, 'review', '')", (title, first, last, reviewed))
+            c.commit(); c.close()
+            with mock.patch.object(ic.db, "DB_PATH", path):
+                ic.run_integrity_check()
+            c = sqlite3.connect(path)
+            row = c.execute("select book_title, book_author_first_name, book_author_last_name from reviews").fetchone()
+            c.close()
+            return row
+
+    def test_titles_that_open_with_a_publisher_or_city(self):
+        for row in (("Oxford Studies in Metaethics, Vol. 3", "Russ", "Shafer-Landau"),
+                    ("Gilles Deleuze: Image and Text", "Eugene W. Holland, Daniel W. Smith and Charles J.", "Stivale"),
+                    ("Armistice 1918", "Harry R.", "Rudin"),
+                    ("Thing and Space: Lectures of 1907", "Edmund", "Husserl")):
+            self.assertEqual(self.run_on(*row), row)
+
+    def test_real_swaps_are_still_undone(self):
+        got = self.run_on("Oxford: Clarendon Press, 1994", "The Nature of Moral", "Reasoning and Its Limits")
+        self.assertIn("Moral Reasoning", got[0])
+
+    def test_approved_rows_are_not_touched(self):
+        row = ("A Title, London, Routledge, 1999", "Ann", "Author")
+        self.assertEqual(self.run_on(*row, reviewed=1), row)
+        self.assertEqual(self.run_on(*row)[0], "A Title")
+
+
 if __name__ == "__main__":
     unittest.main()
