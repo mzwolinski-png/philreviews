@@ -2634,7 +2634,10 @@ def _extract_first_author(author_str: str) -> Tuple[str, str, bool]:
 
     # Clean up
     author_str = author_str.replace(';', ',')
-    author_str = re.sub(r',?\s*(eds?\.?|trans\.?|translator|editor)(\s|$)', '',
+    # The mark must stand alone: without the boundary "Reed", "Ahmed" and
+    # "Alfred North" lost their last letters (found 2026-12-23).
+    author_str = re.sub(r'^(?:eds?\.|trans\.)\s*', '', author_str.strip(), flags=re.IGNORECASE)
+    author_str = re.sub(r'(?:,\s*|\s+)(?:eds?\.?|trans\.?|translator|editor)(\s|$)', r'\1',
                         author_str, flags=re.IGNORECASE)
     author_str = re.sub(r'[,.\s]+$', '', author_str).strip()
 
