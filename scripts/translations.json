@@ -1187,6 +1187,29 @@
    "basis": "confirmed",
    "evidence": "DNB: L' histoire de l'estre <- Die Geschichte des Seyns; BNF: L'histoire de l'estre <- Die Geschichte des Seyns : 1938-40; BNF: L'histoire de l'estre <- Κοινóv aus der Geschichte des Seyns : 1939-40; BNF: L'histoire de l'estre <- Réunit : \"1, L'histoire de l'estre : 1938-1940\", trad. de \"D; DNB: The history of Beyng <- Geschichte des Seyns; BNF: The history of Beyng <- Die Geschichte des Seyns; BNF: The history of Beyng <- Traduit de l'allemand",
    "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Individualists: Radicals, Reactionaries, and the Struggle for the Soul of Libertarianism",
+     "author": "Tomasi",
+     "language": "en"
+    },
+    {
+     "title": "Individualisterna: Radikaler, reaktionärer och kampen om nyliberalismens själ",
+     "author": "Tomasi",
+     "language": "sv"
+    },
+    {
+     "title": "Los individualistas: Una historia de las ideas libertarias de izquierda y de derecha",
+     "author": "Tomasi",
+     "language": "es"
+    }
+   ],
+   "original": "The Individualists: Radicals, Reactionaries, and the Struggle for the Soul of Libertarianism (English)",
+   "basis": "confirmed",
+   "evidence": "Told by the author; Timbro 2024 (tr. Rikard Ehnsiö); Siglo XXI, Buenos Aires 2026",
+   "decided": "2026-12-24"
   }
  ],
  "separate": [

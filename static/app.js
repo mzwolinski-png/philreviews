@@ -42,7 +42,7 @@
     nl: "Dutch", pt: "Portuguese", pl: "Polish", hr: "Croatian", cs: "Czech",
     sk: "Slovak", ro: "Romanian", tr: "Turkish", lt: "Lithuanian", sr: "Serbian",
     sl: "Slovenian", hu: "Hungarian", ca: "Catalan", bg: "Bulgarian",
-    ru: "Russian", eu: "Basque", und: "Not identified",
+    ru: "Russian", eu: "Basque", sv: "Swedish", no: "Norwegian", und: "Not identified",
   };
   const languageName = (code) => LANGUAGE_NAMES[code] || code;
 
