@@ -2789,17 +2789,24 @@ _CITED_PLACES = {
 def _byline_people(rest: str) -> list:
     """The personal names at the front of "Ann Blair, Princeton & Oxford, Princeton University Press, 2026"."""
     people = []
+    # "Achille Mbembe. Translated by ...", "Max Skjönsberg. Cambridge, ...": the
+    # names stop at a full stop that does not follow an initial.
+    rest = re.split(r"(?<=[^\W\d_]{3})\.\s+(?=[A-ZÀ-Þ])", rest)[0] if not re.match(r'(?:[^\W\d_]{1,2}\.\s?)+$', rest) else rest
+    # "Alison McQueen Cambridge University Press": no comma before the imprint
+    rest = re.sub(r'(?<=[a-zß-ÿ])\s*(?=(?:Cambridge|Oxford|Harvard|Princeton|Yale|Edinburgh|Stanford|Columbia|Chicago|MIT|Polity|Duke) '
+                  r'(?:University |Univ\.? )?Press\b|(?:Palgrave|Routledge|Bloomsbury|Springer)\b)', ', ', rest)
     for group in rest.split(','):
         group = group.strip().strip('.')
         pieces = [p.strip() for p in re.split(r'\s+(?:and|&)\s+|^(?:and|&)\s+', group.split(':')[0]) if p and p.strip()]
         for piece in pieces:
-            bare = piece.lower().strip('. ')
+            bare = re.sub(r'\s*\(.*?\)', '', piece.lower()).strip('. ')
             if re.fullmatch(r'(?:Jr|Sr|II|III|IV)', piece.strip('.')) and people:
                 people[-1] += ', ' + piece
                 continue
             if (bare in _CITED_PLACES or len(piece.split()) < 2 or len(piece.split()) > 6 or re.search(r'\d', piece)
                     or re.search(r'\b(?:press|verlag|books|publish\w*|editions?|éditions|university|routledge|palgrave|'
-                                 r'bloomsbury|springer|series|classics|translat\w+|edited|trans|vols?)\b', bare)
+                                 r'bloomsbury|springer|series|classics|edizioni|champion|perspectives|peter lang|boca raton|oxford-new york|'
+                                 r'translat\w+|edited|trans|vols?)\b', bare)
                     or not re.match(r"[A-ZÀ-ÞŁŚŽŠČŐ'’]", piece.split()[-1].split("'")[-1][:1] or ' ')
                     and not re.search(r"[A-ZÀ-ÞŁŚŽŠČŐ]", piece.split()[-1])):
                 return people
