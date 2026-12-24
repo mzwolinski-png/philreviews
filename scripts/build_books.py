@@ -9,9 +9,15 @@ deliberately NOT dropped: doing so merges "Collected Papers: Volume 1" with
 "Volume 2". Under-merging costs a duplicate page; over-merging puts reviews of
 one book on the page of another, which is a correctness bug. Title variants of
 the same book are handled by reconcile_titles.py, which is human-reviewed.
+
+Translations cannot be recognised by title, so they are listed by hand in
+translations.json. Every edition listed there gets the key of the first one:
+reviews.book_key is the work, reviews.edition_key the edition reviewed. Take a
+work out of the file and the next rebuild gives each edition its page back.
 """
 from contextlib import closing
 import hashlib
+import json
 import os
 import re
 import sqlite3
@@ -47,7 +53,20 @@ CREATE TABLE IF NOT EXISTS book_slug_redirects (
     old_slug TEXT PRIMARY KEY,
     new_slug TEXT NOT NULL
 );
+-- The editions of works reviewed in more than one language. slug is the page an
+-- edition had before it joined the others.
+CREATE TABLE IF NOT EXISTS editions (
+    edition_key  TEXT PRIMARY KEY,
+    book_key     TEXT NOT NULL,
+    language     TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    review_count INTEGER NOT NULL,
+    slug         TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_editions_book ON editions(book_key);
 """
+
+TRANSLATIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "translations.json")
 
 _STOP_SLUG = {"the", "a", "an", "of", "and", "or", "in", "on", "to", "for", "with"}
 
@@ -76,6 +95,31 @@ def book_key(title, author_last):
     a = db.book_words(_NAME_SUFFIX.sub("", author_last or "")).split() or \
         db.book_words(author_last).split()
     return f"{t}|{a[-1] if a else ''}" if t else None
+
+
+def load_translations(path=None):
+    """[{edition key: language}] per work, the edition that names the page first."""
+    with open(path or TRANSLATIONS, encoding="utf-8") as f:
+        listed = json.load(f)["works"]
+    works, seen = [], set()
+    for work in listed:
+        keys = {book_key(e["title"], e["author"]): e["language"] for e in work["editions"]}
+        clash = seen & set(keys)
+        if None in keys or clash:
+            raise ValueError(f"translations.json: {clash or work['editions']} is unusable or listed twice")
+        seen |= set(keys)
+        works.append(keys)
+    return works
+
+
+def work_keys(works, present):
+    """Edition key -> work key, for works with at least two editions in the index."""
+    out = {}
+    for work in works:
+        here = [k for k in work if k in present]
+        if len(here) > 1:
+            out.update(dict.fromkeys(here, here[0]))
+    return out
 
 
 # How those labels looked in the keys built before 2026-12-23.
@@ -166,34 +210,49 @@ def _rebuild(conn, verbose):
     role_words = ("author", "authors", "editor", "editors", "eds", "ed")
 
     cols = [c[1] for c in conn.execute("PRAGMA table_info(reviews)")]
-    if "book_key" not in cols:
-        conn.execute("ALTER TABLE reviews ADD COLUMN book_key TEXT")
+    for name in ("book_key", "edition_key"):
+        if name not in cols:
+            conn.execute(f"ALTER TABLE reviews ADD COLUMN {name} TEXT")
+    works = load_translations()
+    listed = {k: lang for work in works for k, lang in work.items()}
+    # The page each edition had, or would get back.
+    own_slug = dict(conn.execute("SELECT edition_key, slug FROM editions WHERE slug IS NOT NULL"))
     updates = []
-    groups = {}
-    for r in conn.execute("""SELECT id, book_key, book_title t, book_author_first_name f,
+    groups, editions = {}, {}
+    entries = conn.execute("""SELECT id, book_key, edition_key, book_title t, book_author_first_name f,
                                     book_author_last_name l, publication_date d,
                                     CASE WHEN entry_type='symposium' THEN symposium_group END s
-                             FROM reviews"""):
-        role = (r["l"] or "").strip().lower() in role_words
-        key = None if role else book_key(r["t"], r["l"])
-        if key != r["book_key"]:
-            updates.append((key, r["id"]))
+                             FROM reviews""").fetchall()
+    own_keys = [None if (r["l"] or "").strip().lower() in role_words else book_key(r["t"], r["l"])
+                for r in entries]
+    joined = work_keys(works, set(own_keys))
+    for r, own in zip(entries, own_keys):
+        key = joined.get(own, own)
+        edition = own if own in joined else None
+        if (key, edition) != (r["book_key"], r["edition_key"]):
+            updates.append((key, edition, r["id"]))
         if not key:
             continue
         g = groups.get(key)
         title, _ = db.split_symposium_label(r["t"])
         year = (r["d"] or "")[:4]
         old_key = r["book_key"]
+        if edition:
+            e = editions.setdefault(edition, {"title": title, "n": 0})
+            e["n"] += 1
+            if len(title) > len(e["title"]):
+                e["title"] = title
         if g is None:
-            g = groups[key] = {"title": title, "f": r["f"] or "", "l": r["l"] or "",
+            g = groups[key] = {"title": title, "f": r["f"] or "", "l": r["l"] or "", "main": own == key,
                                "n": 1, "lo": year, "hi": year, "old": {}, "sym": {}}
             g["old"][old_key] = 1
         else:
             g["old"][old_key] = g["old"].get(old_key, 0) + 1
             g["n"] += 1
             # keep the longest title seen — usually the one with its subtitle
-            if len(title) > len(g["title"]):
-                g["title"], g["f"], g["l"] = title, r["f"] or "", r["l"] or ""
+            # -- of the edition that names the page, if there are several
+            if (own == key, len(title)) > (g["main"], len(g["title"])):
+                g["title"], g["f"], g["l"], g["main"] = title, r["f"] or "", r["l"] or "", own == key
             if year:
                 g["lo"] = min(g["lo"] or year, year)
                 g["hi"] = max(g["hi"] or year, year)
@@ -218,6 +277,8 @@ def _rebuild(conn, verbose):
             # Only labelled contributions so far: "...-precis-soames" is no
             # address for the book, so give it its own and redirect the others.
             prior.insert(0, make_slug(g["title"], g["l"], taken))
+        if not prior and own_slug.get(key):
+            prior = [own_slug[key]]   # an edition separated from its work again
         slug = prior[0] if prior else make_slug(g["title"], g["l"], taken)
         redirects += [(old, slug) for old in prior[1:]]
         rows.append((key, slug, g["title"], g["f"], g["l"], g["n"],
@@ -226,7 +287,11 @@ def _rebuild(conn, verbose):
 
     # Stamp the key onto each review: the page must be one indexed lookup,
     # not a scan and re-normalise of 227k rows per request.
-    conn.executemany("UPDATE reviews SET book_key = ? WHERE id = ?", updates)
+    conn.executemany("UPDATE reviews SET book_key = ?, edition_key = ? WHERE id = ?", updates)
+    conn.execute("DELETE FROM editions")
+    conn.executemany("INSERT INTO editions VALUES (?,?,?,?,?,?)", [
+        (k, joined[k], listed[k], e["title"], e["n"], existing.get(k) or own_slug.get(k))
+        for k, e in editions.items()])
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_book_key ON reviews(book_key)")
 
     # A merged page may itself already be the target of historical links.
@@ -246,6 +311,7 @@ def _rebuild(conn, verbose):
         "redirects_added": len(redirects),
         "books": len(rows),
         "multi_review": sum(1 for r in rows if r[5] > 1),
+        "works_joined": len(set(joined.values())),
         "slugs_reused": len(live.intersection(existing.values())),
         "reviews_keyed": sum(g["n"] for g in groups.values()),
     }

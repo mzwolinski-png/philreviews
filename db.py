@@ -279,6 +279,9 @@ def _migrate(conn):
     if 'contribution_title' not in existing_cols:
         # Filled by scripts/contribution_titles.py
         conn.execute("ALTER TABLE reviews ADD COLUMN contribution_title TEXT")
+    if 'edition_key' not in existing_cols:
+        # Filled by scripts/build_books.py for books reviewed in translation
+        conn.execute("ALTER TABLE reviews ADD COLUMN edition_key TEXT")
     if 'subfield_primary' not in existing_cols:
         conn.execute("ALTER TABLE reviews ADD COLUMN subfield_primary TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_subfield ON reviews(subfield_primary)")
@@ -816,7 +819,8 @@ def _relevance_order(q):
     newest first.
 
     book_key is "normalised title|author surname", accents folded, so a search
-    for "etre et neant" finds the book.
+    for "etre et neant" finds the book. A translation keeps the key of its own
+    title as edition_key, so either title finds the work.
     """
     book = "{book_title book_author_first_name book_author_last_name} : (%s)"
     reviewer = "{reviewer_first_name reviewer_last_name} : (%s)"
@@ -841,6 +845,7 @@ def _relevance_order(q):
         steps.append("WHEN id IN (SELECT rowid FROM reviews_fts "
                      f"WHERE reviews_fts MATCH ?) THEN {n}")
         params.append(match)
+    steps = [s.replace("book_key LIKE", "coalesce(edition_key, book_key) LIKE") for s in steps]
     order = ("ORDER BY CASE " + " ".join(steps) + " ELSE 9 END, "
              "(SELECT review_count FROM books WHERE books.book_key = reviews.book_key) DESC, "
              "book_key, publication_date DESC, id DESC")
@@ -1427,6 +1432,28 @@ def get_book_redirect(slug: str):
     except sqlite3.OperationalError:
         return None   # table not built yet
     return row[0] if row else None
+
+
+def edition_language(slug: str):
+    """The language of the translation this address used to be the page of, or None."""
+    row = _get_read_conn().execute(
+        """SELECT e.language FROM editions e JOIN editions main ON main.edition_key = e.book_key
+           WHERE e.slug = ? AND e.language <> main.language""", (slug,)).fetchone()
+    return row[0] if row else None
+
+
+def editions_of(book_keys):
+    """Map work key -> its editions, the one that names the page first."""
+    keys = [k for k in dict.fromkeys(book_keys) if k]
+    out = {}
+    for i in range(0, len(keys), 400):
+        chunk = keys[i:i + 400]
+        for k, edition, language, title, n in _get_read_conn().execute(
+                f"""SELECT book_key, edition_key, language, title, review_count FROM editions
+                    WHERE book_key IN ({','.join('?' * len(chunk))})
+                    ORDER BY edition_key <> book_key, review_count DESC, title""", chunk):
+            out.setdefault(k, []).append({"key": edition, "language": language, "title": title, "n": n})
+    return out
 
 
 def get_book(slug: str):

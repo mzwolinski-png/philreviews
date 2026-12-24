@@ -931,7 +931,7 @@
         const open = openBooks.has(first.id);
         const title = first.work_slug ?
           '<a class="title-link" href="/book/' + encodeURIComponent(first.work_slug) + '">' +
-          esc(first.work_title || first.title) + '</a>' : esc(first.title);
+          esc(first.translation_of || first.work_title || first.title) + '</a>' : esc(first.title);
         const inSymposium = rows.filter(r => r.contributes).length;
         const plain = rows.length - inSymposium;
         const count = [plain ? plain.toLocaleString() + (plain === 1 ? " review" : " reviews") : "",
@@ -939,9 +939,10 @@
           .filter(Boolean).join(", ");
         html += '<tr class="book-group"><td colspan="5"><div class="book-line"><div>' + title +
           (first.author ? '<span class="group-author">' + esc(first.author) + '</span>' : "") +
+          (first.translation_of ? '<span class="group-author">Reviewed here as <em>' + esc(first.work_title) + '</em></span>' : "") +
           '</div><button type="button" class="group-toggle" data-group="' + first.id +
           '" aria-expanded="' + open + '" aria-label="' + (open ? "Hide " : "Show ") + count +
-          ' for ' + esc(first.title) + '">' + count + '</button></div></td></tr>';
+          ' for ' + esc(first.translation_of || first.title) + '">' + count + '</button></div></td></tr>';
         if (open) html += rows.map(reviewRow).join("");
       }
       els.tbody.innerHTML = html;

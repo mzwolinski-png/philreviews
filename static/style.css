@@ -1606,6 +1606,12 @@ th[data-sort] button { color: inherit; text-align: left; font: inherit; width: 1
 }
 
 /* Book pages: actions, and symposia listed apart from reviews */
+.also-as { margin: -0.4rem 0 0.9rem; color: var(--ink-3); font-size: 0.95rem; }
+.edition-filter { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 1rem; }
+.edition-filter[hidden] { display: none; }
+.edition-filter button { background: transparent; color: var(--brand); border: 1px solid var(--line-strong); border-radius: 3px; padding: 0.4rem 0.75rem; font: 600 0.88rem var(--ui); cursor: pointer; }
+.edition-filter button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--surface); }
+.edition { display: block; margin-top: 0.12rem; color: var(--ink-3); font-size: 0.88rem; }
 .book-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.4rem; margin: 0 0 1rem; font-size: 0.9rem; }
 .book-actions button#book-alert { background: var(--brand); color: var(--surface); border: 0; border-radius: 3px; padding: 0.5rem 0.9rem; font: 600 0.9rem var(--ui); cursor: pointer; }
 .book-actions button#book-alert:hover { background: var(--brand-hover); }

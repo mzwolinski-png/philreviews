@@ -328,11 +328,21 @@ def reviewer_parts(printed, links):
     return [p for p in [*parts, [rest, None]] if p[0]]
 
 
+#: Languages a reviewed edition can be in; translations.json uses these codes.
+EDITION_LANGUAGES = {
+    "en": "English", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian", "pt": "Portuguese",
+    "nl": "Dutch", "la": "Latin", "pl": "Polish", "cs": "Czech", "sk": "Slovak", "hr": "Croatian",
+    "lt": "Lithuanian", "ru": "Russian", "sv": "Swedish", "da": "Danish", "no": "Norwegian",
+    "fi": "Finnish", "hu": "Hungarian", "ca": "Catalan", "ja": "Japanese", "zh": "Chinese",
+}
+
+
 def with_book_links(rows):
     """normalize() a page of rows and attach each row's book page, if it has one."""
     links = db.book_links_for_reviews([r.get("book_key") for r in rows],
                                       min_reviews=1)
     people = db.reviewer_links([r.get("id") for r in rows])
+    editions = db.editions_of([r.get("book_key") for r in rows if r.get("edition_key")])
     out = []
     for r, item in zip(rows, normalize_rows(rows)):
         item["reviewer_parts"] = reviewer_parts(item["reviewer"], people.get(r.get("id"), []))
@@ -341,6 +351,10 @@ def with_book_links(rows):
         item["book_slug"] = slug if n >= BOOK_PAGE_MIN_REVIEWS else None
         item["book_reviews"] = n
         item["book_counts"] = count_label(n, contributions)
+        # The name of the work, where this review is of a translation of it.
+        main = editions.get(r.get("book_key"), [None])[0]
+        own = next((e for e in editions.get(r.get("book_key"), []) if e["key"] == r["edition_key"]), None)
+        item["translation_of"] = main["title"] if own and own["language"] != main["language"] else ""
         out.append(item)
     return out
 
@@ -977,9 +991,15 @@ def book_page(slug):
     if not data:
         moved = db.get_book_redirect(slug)
         if moved:
-            return redirect(f"/book/{moved}", code=301)
+            # The address of a translation opens on the reviews of that translation.
+            language = db.edition_language(slug)
+            return redirect(f"/book/{moved}" + (f"#edition-{language}" if language else ""), code=301)
         abort(404)
     book, rows = data["book"], data["reviews"]
+    editions = db.editions_of([book["book_key"]]).get(book["book_key"], [])
+    main_language = editions[0]["language"] if editions else ""
+    edition_of = {e["key"]: e for e in editions}
+    languages = Counter()
 
     entries, seen_subfields, groups = [], [], {}
     people = db.reviewer_links([r["id"] for r in rows])
@@ -1001,6 +1021,13 @@ def book_page(slug):
             "title": item["contribution"],
             "id": r["id"],
         }
+        if editions:
+            language = edition_of[r["edition_key"]]["language"]
+            languages[language] += 1
+            entry["language"] = language
+            if language != main_language:
+                entry["edition"] = {"name": EDITION_LANGUAGES.get(language, language),
+                                    "title": item["work_title"]}
         entries.append(entry)
         if item["type"] == "symposium" and r.get("symposium_group"):
             groups.setdefault(r["symposium_group"], []).append(entry)
@@ -1040,6 +1067,13 @@ def book_page(slug):
         "name": book["title"],
         "url": f"{BASE_URL}/book/{book['slug']}",
     }
+    # One title for each other language, the most reviewed.
+    also_as = {}
+    for e in editions[1:]:
+        if e["language"] != main_language:
+            also_as.setdefault(e["language"], (EDITION_LANGUAGES.get(e["language"], e["language"]), e["title"]))
+    if also_as:
+        jsonld["alternateName"] = [title for _, title in also_as.values()]
     if byline:
         jsonld["author"] = {"@type": "Person", "name": byline}
     # Not schema.org "Review": Google reads that as a star-rating snippet and
@@ -1069,6 +1103,11 @@ def book_page(slug):
         open_count=(n_open if 0 < (n_open := sum(e["access"] == "Open" for e in entries)) < len(entries) else 0),
         review_count_text=review_count_text, years=years,
         subfields=[(c, SUBFIELD_NAMES[c]) for c in seen_subfields],
+        also_as=list(also_as.values()),
+        also_titles={code: title for code, (_, title) in also_as.items()},
+        languages=[(code, EDITION_LANGUAGES.get(code, code), n) for code, n in
+                   sorted(languages.items(), key=lambda x: (x[0] != main_language, -x[1]))]
+        if len(languages) > 1 else [],
         also_by=also_by, namesakes=namesakes, jsonld=json.dumps(jsonld, ensure_ascii=False),
         indexable=len(entries) >= BOOK_PAGE_MIN_REVIEWS,
         count_label=count_label, BASE_URL=BASE_URL)

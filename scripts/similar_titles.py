@@ -39,6 +39,13 @@ def find(days=8, limit=15):
         for key, title, first, count in conn.execute("SELECT book_key, title, author_first, review_count FROM books"):
             words, _, surname = key.rpartition("|")
             shelf[surname].append((words, title, (first or "?")[:1].lower(), count))
+        # A translation has no page of its own, but its title can be misspelt too.
+        for key, title, first, count in conn.execute("""
+                SELECT e.edition_key, e.title, b.author_first, e.review_count
+                FROM editions e JOIN books b USING(book_key) WHERE e.edition_key <> e.book_key"""):
+            words, _, surname = key.rpartition("|")
+            shelf[surname].append((words, title, (first or "?")[:1].lower(), count))
+        work = dict(conn.execute("SELECT edition_key, book_key FROM editions"))
         fresh = conn.execute("""SELECT id, book_title, book_author_first_name, book_author_last_name FROM reviews
             WHERE created_at >= datetime('now', ?) AND id NOT IN (SELECT review_id FROM review_holds)""",
                              (f"-{days} days",)).fetchall()
@@ -51,7 +58,7 @@ def find(days=8, limit=15):
             continue
         here = max((n for w, _, _, n in shelf[surname] if w == words), default=0)
         best = max(((alike(words, w), n, t) for w, t, f, n in shelf[surname]
-                    if n >= here and f == (first or "?")[:1].lower()), default=(0, 0, ""))
+                    if (key not in work or work.get(f"{w}|{surname}") != work[key]) and n >= here and f == (first or "?")[:1].lower()), default=(0, 0, ""))
         if best[0]:
             out.setdefault(key, (best[0], rid, title, best[2], best[1]))
     return [x[1:] for x in sorted(out.values(), reverse=True)[:limit]]

@@ -1,0 +1,1503 @@
+{
+ "works": [
+  {
+   "editions": [
+    {
+     "title": "From Damaged Life: The Critical Theory of Theodor W. Adorno",
+     "author": "Maiso",
+     "language": "en"
+    },
+    {
+     "title": "Desde la vida dañada. La teoría crítica de Theodor W. Adorno",
+     "author": "Maiso",
+     "language": "es"
+    }
+   ],
+   "original": "Desde la vida dañada. La teoría crítica de Theodor W. Adorno (Spanish)",
+   "basis": "probable",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Die Philosophie des Als Ob. System der theoretischen, praktischen und religiösen Fiktionen der Menschheit auf Grund eines idealistischen Positivismus",
+     "author": "Vaihinger",
+     "language": "de"
+    },
+    {
+     "title": "A filosofia do como se",
+     "author": "Vaihinger",
+     "language": "pt"
+    }
+   ],
+   "original": "Die Philosophie des Als Ob (German)",
+   "basis": "probable",
+   "evidence": "DNB: Die Philosophie des Als Ob System der theoretischen, prakt <- Die Philosophie des Als Ob; DNB: Die Philosophie des Als Ob <- Die Philosophie des Als Ob; BNF: Die Philosophie des als ob System der theoretischen praktisc <- Die Philosophie des Als-Ob; BNF: Die Philosophie des Als Ob System der theoretischen, praktis <- Die Philosophie des Als Ob; BNF: La philosophie du comme si <- Die Philosophie des als ob; BNF: La philosophie du comme si <- Die Philosophie des Als-Ob",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Cartas desde el Gulag: [Siempre alegres. 1931-1933]",
+     "author": "Loseva",
+     "language": "es"
+    },
+    {
+     "title": "La gioia per l'eternità: Lettere dal gulag (1931-1933) (Radost' na veki: Perepiska lagernykh vreimen [1931-1933])",
+     "author": "Loseva",
+     "language": "it"
+    }
+   ],
+   "original": "Радость на веки: Переписка лагерных времён (1931-1933), Russian (Losev and Valentina Loseva)",
+   "basis": "probable",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Score: How to Stop Playing Somebody Else’s Game",
+     "author": "Nguyen",
+     "language": "en"
+    },
+    {
+     "title": "Der Score. Wie wir aufhören, das Spiel der anderen zu spielen",
+     "author": "Nguyen",
+     "language": "de"
+    }
+   ],
+   "original": "The Score: How to Stop Playing Somebody Else's Game (English)",
+   "basis": "confirmed",
+   "evidence": "DNB: Der Score Wie wir aufhören, das Spiel der anderen zu spie <- The score; DNB: Der Score wie wir aufhören, das Spiel der anderen zu spie <- The score",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Politics of Utopia: A New History of John Law's System, 1695-1795",
+     "author": "Orain",
+     "language": "en"
+    },
+    {
+     "title": "La politique du merveilleux: Une autre histoire du Système de Law (1695–1795)",
+     "author": "Orain",
+     "language": "fr"
+    }
+   ],
+   "original": "La politique du merveilleux: Une autre histoire du Système de Law (1695–1795) (French)",
+   "basis": "probable",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Open Socrates: The Case for a Philosophical Life",
+     "author": "Callard",
+     "language": "en"
+    },
+    {
+     "title": "Sokrates. Wie man durch ein philosophisches Leben die Angst vor fast allem verliert",
+     "author": "Callard",
+     "language": "de"
+    }
+   ],
+   "original": "Open Socrates: The Case for a Philosophical Life (English, Agnes Callard, 2025)",
+   "basis": "confirmed",
+   "evidence": "DNB: Sokrates Wie man durch ein philosophisches Leben die Angst v <- Open Socrates; DNB: Sokrates wie man durch ein philosophisches Leben die Angst v <- Open Socrates",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Righteous Mind: Why Good People Are Divided by Politics and Religion",
+     "author": "Haidt",
+     "language": "en"
+    },
+    {
+     "title": "Die Macht der Moral. Warum Politik und Weltanschauungen unsere Gesellschaft spalten",
+     "author": "Haidt",
+     "language": "de"
+    }
+   ],
+   "original": "The Righteous Mind: Why Good People Are Divided by Politics and Religion (English, 2012)",
+   "basis": "confirmed",
+   "evidence": "DNB: Die Macht der Moral warum Politik und Weltanschauungen uns <- The righteous mind; DNB: Die Macht der Moral Warum Politik und Weltanschauungen uns <- The righteous mind",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Philosopher: Habermas and Us",
+     "author": "Felsch",
+     "language": "en"
+    },
+    {
+     "title": "Der Philosoph. Habermas und wir",
+     "author": "Felsch",
+     "language": "de"
+    }
+   ],
+   "original": "Der Philosoph. Habermas und wir (German)",
+   "basis": "probable",
+   "evidence": "DNB: El filósofo Habermas y nosotros <- Der Philosoph",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Life and Thought of Alexandre Kojève",
+     "author": "Filoni",
+     "language": "en"
+    },
+    {
+     "title": "L'azione politica del filosofo: La vita e il pensiero di Alexandre Kojève",
+     "author": "Filoni",
+     "language": "it"
+    },
+    {
+     "title": "Vida y pensamiento de Alexandre Kojève. La acción política del filósofo",
+     "author": "Filoni",
+     "language": "es"
+    }
+   ],
+   "original": "Il filosofo della domenica (Italian, 2008), French edition 2011; expanded as L'azione politica del filosofo (Italian)",
+   "basis": "confirmed",
+   "evidence": "BNF: The Life and Thought of Alexandre Kojève <- The Life and Thought of Alexandre Kojève; BNF: Le philosophe du dimanche la vie et la pensée d'Alexandre Ko <- Il filosofo della domenica : la vita e il pensiero di Alexan",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Radical Universalism: Beyond Identity",
+     "author": "Boehm",
+     "language": "en"
+    },
+    {
+     "title": "Radikaler Universalismus--Jenseits von Identität",
+     "author": "Boehm",
+     "language": "de"
+    },
+    {
+     "title": "Radikaler Universalismus. Jenseits von Identität | Universalismus als rettende Alternative",
+     "author": "Boehm",
+     "language": "de"
+    }
+   ],
+   "original": "Radikaler Universalismus. Jenseits von Identität (German, 2022)",
+   "basis": "probable",
+   "evidence": "DNB: Radikal universalisme hinsides identitet <- Radical universalism; DNB: Universalismo radicale oltre l'identità <- Radical universalism; DNB: Universalismo radicale oltre l'identità <- Die deutschsprachige Ausgabe des Ullstein Buchverlags dient ",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Limitarianism: The Case Against Extreme Wealth",
+     "author": "Robeyns",
+     "language": "en"
+    },
+    {
+     "title": "Limitarismus. Warum Reichtum begrenzt werden muss",
+     "author": "Robeyns",
+     "language": "de"
+    }
+   ],
+   "original": "Limitarianism: The Case Against Extreme Wealth (English)",
+   "basis": "confirmed",
+   "evidence": "DNB: Limitarismus warum Reichtum begrenzt werden muss <- Limitarianism; DNB: Limitarismus Warum Reichtum begrenzt werden muss <- Limitarianism",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Unshrinking: How to Face Fatphobia",
+     "author": "Manne",
+     "language": "en"
+    },
+    {
+     "title": "Größe zeigen. Wie wir Fettfeindlichkeit bekämpfen können",
+     "author": "Manne",
+     "language": "de"
+    }
+   ],
+   "original": "Unshrinking: How to Face Fatphobia (Kate Manne, English)",
+   "basis": "confirmed",
+   "evidence": "DNB: Größe zeigen wie wir Fettfeindlichkeit bekämpfen können <- Unshrinking; DNB: Größe zeigen Wie wir Fettfeindlichkeit bekämpfen können <- Unshrinking",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Étienne Gilson: An Intellectual and Political Biography",
+     "author": "Michel",
+     "language": "en"
+    },
+    {
+     "title": "Etienne Gilson. Une biographie intellectuelle et politique",
+     "author": "Michel",
+     "language": "fr"
+    }
+   ],
+   "original": "Etienne Gilson. Une biographie intellectuelle et politique (French)",
+   "basis": "confirmed",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Marxism and the Status of Philosophy",
+     "author": "Labica",
+     "language": "en"
+    },
+    {
+     "title": "Le Statut Marxiste de la Philosophie",
+     "author": "Labica",
+     "language": "fr"
+    }
+   ],
+   "original": "Le Statut Marxiste de la Philosophie (French)",
+   "basis": "confirmed",
+   "evidence": "BNF: Marxism and the status of philosophy <- Le statut marxiste de la philosophie; BNF: Marxism and the status of philosophy <- Texte anglais traduit du français",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Nexus",
+     "author": "Harari",
+     "language": "en"
+    },
+    {
+     "title": "Nexus. Breve storia delle reti d'informazione dall'età della pietra all'IA",
+     "author": "Harari",
+     "language": "it"
+    }
+   ],
+   "original": "Nexus: A Brief History of Information Networks from the Stone Age to AI (English)",
+   "basis": "confirmed",
+   "evidence": "BNF: Nexus une brève histoire des réseaux d'information de l'âge  <- Nexus : a brief history of information networks from the sto",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Inverted World: Fetish and Mystification in Marx’s Critique of Political Economy",
+     "author": "Miguel",
+     "language": "en"
+    },
+    {
+     "title": "Fetiche y mistificación capitalistas. La crítica de la economía política de Marx",
+     "author": "Ramas San Miguel",
+     "language": "es"
+    }
+   ],
+   "original": "Fetiche y mistificación capitalistas. La crítica de la economía política de Marx (Spanish, Clara Ramas San Miguel)",
+   "basis": "probable",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Knowledge and Social Imagery",
+     "author": "Bloor",
+     "language": "en"
+    },
+    {
+     "title": "Conocimiento e Imaginario Social",
+     "author": "Bloor",
+     "language": "es"
+    },
+    {
+     "title": "Knowledge and Social Imagery (Section Edition)",
+     "author": "Bloor",
+     "language": "en"
+    }
+   ],
+   "original": "Knowledge and Social Imagery (David Bloor, English)",
+   "basis": "confirmed",
+   "evidence": "BNF: Socio-logie de la logique ou les Limites de l'épistémologie <- Knowledge and social imagery",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Material Mind: Reduction and Emergence",
+     "author": "Kistler",
+     "language": "en"
+    },
+    {
+     "title": "L'esprit matériel. Réduction et émergence",
+     "author": "Kistler",
+     "language": "fr"
+    }
+   ],
+   "original": "L'esprit matériel. Réduction et émergence (French, Kistler)",
+   "basis": "confirmed",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Wild Diplomacy: Cohabiting with Wolves on a New Ontological Map",
+     "author": "Morizot",
+     "language": "en"
+    },
+    {
+     "title": "Les diplomates",
+     "author": "Morizot",
+     "language": "fr"
+    },
+    {
+     "title": "Wild Diplomacy: Cohabiting with Wolves on a New Ontological Map, translated by Catherine Porter",
+     "author": "Morizot",
+     "language": "en"
+    }
+   ],
+   "original": "Les diplomates (Baptiste Morizot, French; 2016)",
+   "basis": "confirmed",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Kant: A Revolution in Thinking",
+     "author": "Willaschek",
+     "language": "en"
+    },
+    {
+     "title": "Kant. Die Revolution des Denkens",
+     "author": "Willaschek",
+     "language": "de"
+    }
+   ],
+   "original": "Kant. Die Revolution des Denkens (German)",
+   "basis": "probable",
+   "evidence": "BNF: Kant die Revolution des Denkens <- Kant",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Notion of the A Priori",
+     "author": "Dufrenne",
+     "language": "en"
+    },
+    {
+     "title": "La notion d'a priori",
+     "author": "Dufrenne",
+     "language": "fr"
+    }
+   ],
+   "original": "La notion d'a priori (French, 1959)",
+   "basis": "probable",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Wittgenstein: The Senses of Use",
+     "author": "Laugier",
+     "language": "en"
+    },
+    {
+     "title": "Wittgenstein: Les sens de l'usage",
+     "author": "Laugier",
+     "language": "fr"
+    }
+   ],
+   "original": "Wittgenstein: Les sens de l'usage (French)",
+   "basis": "probable",
+   "evidence": "BNF: Les voix de la raison Wittgenstein, le scepticisme, la moral <- The claim of reason : Wittgenstein, skepticism, morality and; BNF: Les voix de la raison Wittgenstein, le scepticisme, la moral <- The claim of reason; BNF: Qu'est-ce que la philosophie américaine ? de Wittgenstein à  <- Réunit : \"Une nouvelle Amérique encore inapprochable : de Wi",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Ten Meditations for Catching and Losing One's Breath",
+     "author": "Chrétien",
+     "language": "en"
+    },
+    {
+     "title": "Pour reprendre et perdre haleine: Dix brèves méditations",
+     "author": "Chrétien",
+     "language": "fr"
+    }
+   ],
+   "original": "Pour reprendre et perdre haleine: Dix brèves méditations (French, Jean-Louis Chrétien)",
+   "basis": "probable",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Critique of Forms of Life",
+     "author": "Jaeggi",
+     "language": "en"
+    },
+    {
+     "title": "Kritik von Lebensformen",
+     "author": "Jaeggi",
+     "language": "de"
+    },
+    {
+     "title": "Kritik der Lebensformen",
+     "author": "Jaeggi",
+     "language": "de"
+    },
+    {
+     "title": "Critique des formes de vie",
+     "author": "Jaeggi",
+     "language": "fr"
+    }
+   ],
+   "original": "Kritik von Lebensformen (German, 2014)",
+   "basis": "confirmed",
+   "evidence": "DNB: Crítica de las formas de vida <- Kritik von Lebensformen.; DNB: Critique des formes de vie <- Kritik von Lebensformen; DNB: Critica delle forme di vita <- Kritik von Lebensformen; DNB: Critique of forms of life <- Kritik von Lebensformen; BNF: Critique of forms of life <- Kritik von Lebensformen; BNF: Critique of forms of life <- Traduit de l'allemand; BNF: Critique des formes de vie <- Kritik von Lebensformen",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Progress and Regression",
+     "author": "Jaeggi",
+     "language": "en"
+    },
+    {
+     "title": "Fortschritt und Regression",
+     "author": "Jaeggi",
+     "language": "de"
+    },
+    {
+     "title": "Progrès et régression",
+     "author": "Jaeggi",
+     "language": "fr"
+    },
+    {
+     "title": "Fortschritt und Regression:| Ein neues Standardwerk der Kritischen Theorie",
+     "author": "Jaeggi",
+     "language": "de"
+    }
+   ],
+   "original": "Fortschritt und Regression (German, 2023)",
+   "basis": "confirmed",
+   "evidence": "DNB: Progrès et régression <- Fortschritt und Regression; DNB: Progress and regression <- Fortschritt und Regression; DNB: Progresso e regressione <- Fortschritt und Regression; BNF: Fortschritt und Regression <- Fortschritt und Regression; BNF: Progress and regression <- Fortschritt und Regression; BNF: Progress and regression <- Texte anglais traduit de l'allemand; BNF: Progrès et régression <- Fortschritt und Regression",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Brutalism",
+     "author": "Mbembe",
+     "language": "en"
+    },
+    {
+     "title": "Brutalisme",
+     "author": "Mbembe",
+     "language": "fr"
+    }
+   ],
+   "original": "Brutalisme (French, 2020)",
+   "basis": "probable",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "On Bullshit",
+     "author": "Frankfurt",
+     "language": "en"
+    },
+    {
+     "title": "Sracka (On Bullshit)",
+     "author": "Frankfurt",
+     "language": "cs"
+    },
+    {
+     "title": "Bullshit",
+     "author": "Frankfurt",
+     "language": "de"
+    }
+   ],
+   "original": "On Bullshit (English, 2005)",
+   "basis": "confirmed",
+   "evidence": "BNF: De l'art de dire des conneries <- On bullshit",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Share of Perspective",
+     "author": "Alloa",
+     "language": "en"
+    },
+    {
+     "title": "Partages de la perspective",
+     "author": "Alloa",
+     "language": "fr"
+    }
+   ],
+   "original": "Partages de la perspective (French, 2021)",
+   "basis": "confirmed",
+   "evidence": "BNF: The Share of Perspective <- Partages de la perspective; BNF: The Share of Perspective <- Texte anglais traduit d'un texte français",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Imagination et invention (1965-1966)",
+     "author": "Simondon",
+     "language": "fr"
+    },
+    {
+     "title": "Imagination und Invention",
+     "author": "Simondon",
+     "language": "de"
+    },
+    {
+     "title": "Imaginación e invención (1965-1966)",
+     "author": "Simondon",
+     "language": "es"
+    }
+   ],
+   "original": "Imagination et invention (1965-1966) (French)",
+   "basis": "confirmed",
+   "evidence": "DNB: Imagination und Invention <- Imagination et invention",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "When Everyone Knows That Everyone Knows . . .: Common Knowledge and the Mysteries of Money, Power, and Everyday Life",
+     "author": "Pinker",
+     "language": "en"
+    },
+    {
+     "title": "When Everyone Knows that Everyone Knows …",
+     "author": "Pinker",
+     "language": "en"
+    },
+    {
+     "title": "Wenn alle wissen, dass alle wissen.... Gemeinsames Wissen und sein verblüffender Einfluss auf Geld, Macht und das tägliche Leben",
+     "author": "Pinker",
+     "language": "de"
+    }
+   ],
+   "original": "When Everyone Knows That Everyone Knows… Common Knowledge and the Mysteries of Money, Power, and Everyday Life (English, Pinker)",
+   "basis": "confirmed",
+   "evidence": "DNB: Wenn alle wissen, dass alle wissen ... gemeinsames Wissen un <- When everyone knows that everyone knows …; DNB: Wenn alle wissen, dass alle wissen ... Gemeinsames Wissen un <- When everyone knows that everyone knows …",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Living with Men: Reflections on the Pelicot Trial",
+     "author": "Garcia",
+     "language": "en"
+    },
+    {
+     "title": "Vivere con gli uomini. Che cosa ci insegna il caso Pelicot",
+     "author": "Garcia",
+     "language": "it"
+    }
+   ],
+   "original": "Vivre avec les hommes (Manon Garcia, French, about 2025)",
+   "basis": "probable",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "On the Divine Things and Their Revelation",
+     "author": "Jacobi",
+     "language": "en"
+    },
+    {
+     "title": "Le cose divine e la loro rivelazione",
+     "author": "Jacobi",
+     "language": "it"
+    }
+   ],
+   "original": "Von den göttlichen Dingen und ihrer Offenbarung (German, 1811)",
+   "basis": "confirmed",
+   "evidence": "DNB: ON THE DIVINE THINGS AND THEIR REVELATION <- Von den göttlichen Dingen und ihrer Offenbarung; BNF: On the Divine things and their revelation <- Von den göttlichen Dingen und ihrer Offenbarung; BNF: On the Divine things and their revelation <- Traduit de l'allemand; BNF: Des choses divines et de leur révélation <- Schriften zum Streit um die göttlichen Dinge und ihre Offenb",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Case against Perfection: Ethics in the Age of Genetic Engineering",
+     "author": "Sandel",
+     "language": "en"
+    },
+    {
+     "title": "Plädoyer gegen die Perfektion. Ethik im Zeitalter der genetischen Technik",
+     "author": "Sandel",
+     "language": "de"
+    },
+    {
+     "title": "Contra la perfección",
+     "author": "Sandel",
+     "language": "es"
+    },
+    {
+     "title": "Contre la perfection : l'éthique à l'âge du génie génétique",
+     "author": "Sandel",
+     "language": "fr"
+    }
+   ],
+   "original": "The Case against Perfection: Ethics in the Age of Genetic Engineering (English)",
+   "basis": "confirmed",
+   "evidence": "DNB: Plädoyer gegen die Perfektion Ethik im Zeitalter der geneti <- The case against perfection; BNF: Contre la perfection l'éthique à l'âge du génie génétique <- The case against perfection",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Philosophy of Liberation",
+     "author": "Dussel",
+     "language": "en"
+    },
+    {
+     "title": "Philosophie der Befreiung",
+     "author": "Dussel",
+     "language": "de"
+    },
+    {
+     "title": "Philosophie de la libération",
+     "author": "Dussel",
+     "language": "fr"
+    }
+   ],
+   "original": "Filosofía de la liberación (Spanish, 1977)",
+   "basis": "probable",
+   "evidence": "BNF: Philosophie de la libération <- Filosofia de la liberación; BNF: La philosophie de la libération en Amérique Latine l'autre O <- El otro Occidente : siete ensayos sobre la realidad de la fi",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "L'irréversible et la Nostalgie",
+     "author": "Jankélévitch",
+     "language": "fr"
+    },
+    {
+     "title": "Das Unumkehrbare und die Nostalgie",
+     "author": "Jankelevitch",
+     "language": "de"
+    }
+   ],
+   "original": "L'irréversible et la nostalgie (French, 1974)",
+   "basis": "confirmed",
+   "evidence": "DNB: Das Unumkehrbare und die Nostalgie <- L' irréversible et la nostalgie",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Nietzsche's Legacy: Ecce Homo and The Antichrist, Two Books on Nature and Politics",
+     "author": "Meier",
+     "language": "en"
+    },
+    {
+     "title": "Ecce Homo and The Antichrist, Two Books on Nature and Politics",
+     "author": "Meier",
+     "language": "en"
+    },
+    {
+     "title": "Nietzsches Vermächtnis. Ecce homo und Der Antichrist",
+     "author": "Meier",
+     "language": "de"
+    },
+    {
+     "title": "Nietzsche's Legacy: Heinrich Meier",
+     "author": "Meier",
+     "language": "en"
+    }
+   ],
+   "original": "Nietzsches Vermächtnis. Ecce homo und Der Antichrist: Zwei Bücher über Natur und Politik (German, 2020)",
+   "basis": "confirmed",
+   "evidence": "DNB: Nietzsche's legacy Ecce homo and The Antichrist, two books o <- Nietzsches Vermächtnis; BNF: Nietzsche's legacy “Ecce Homo” and “The Antichrist,” two boo <- Nietzsches Vermächtnis : Ecce Homo und Der Antichrist : zwei",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Plato and Europe",
+     "author": "Patocka",
+     "language": "en"
+    },
+    {
+     "title": "Platon et l'Europe",
+     "author": "Patocka",
+     "language": "fr"
+    }
+   ],
+   "original": "Platón a Evropa (Czech, lectures 1973)",
+   "basis": "probable",
+   "evidence": "BNF: Platon et l'Europe séminaire privé du semestre d'été 1973 <- Platon a Evropa",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Theological-Political Treatise",
+     "author": "Spinoza",
+     "language": "en"
+    },
+    {
+     "title": "Tractatus Theologico-Politicus",
+     "author": "Spinoza",
+     "language": "la"
+    },
+    {
+     "title": "Tratado Teológico-Políticó",
+     "author": "Spinoza",
+     "language": "es"
+    },
+    {
+     "title": "Theologisch-politiek tractaat",
+     "author": "Spinoza",
+     "language": "nl"
+    }
+   ],
+   "original": "Tractatus Theologico-Politicus (Latin, 1670)",
+   "basis": "confirmed",
+   "evidence": "BNF: Theological-political treatise <- Tractatus theologico-politicus; BNF: Theological-political treatise <- Traduit du latin; DNB: Der theologisch politische Traktat <- Tractatus theologico-politicus; DNB: Der theologisch-politische Traktat <- Tractatus theologico-politicus; DNB: Prophetie und Propheten <- Tractatus theologico-politicus; DNB: Theologie, Vernunft und Glaube <- Tractatus theologico-politicus; DNB: Von den Wundern <- Tractatus theologico-politicus; BNF: Traité théologico-poli",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Finite and Eternal Being: An Attempt to Ascend to the Meaning of Being",
+     "author": "Stein",
+     "language": "en"
+    },
+    {
+     "title": "Endliches und Ewiges Sein. Versuch eines Aufstiegs zum Sinn des Seins",
+     "author": "Stein",
+     "language": "de"
+    }
+   ],
+   "original": "Endliches und Ewiges Sein: Versuch eines Aufstiegs zum Sinn des Seins (German)",
+   "basis": "confirmed",
+   "evidence": "DNB: Finite and eternal being an attempt to ascend to the meaning <- Endliches und ewiges Sein; BNF: The interior Castle Martin Heidegger's philosophy of existen <- Endliches und ewiges Sein; DNB: Yūgen sonzai to eien sonzai sonzai no imi eno tōhan no kok <- Endliches und ewiges Sein; DNB: Končna in večna bit poskus vzpona do smisla biti <- Endliches und ewiges Sein; DNB: Fiinţă finită şi fiinţă eternă încercare de ascensiu <- Endliches und ewiges Sein; BNF: Ser finito, ser eterno in",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "In Quest of the Ordinary: Lines of Skepticism and Romanticism",
+     "author": "Cavell",
+     "language": "en"
+    },
+    {
+     "title": "En busca de lo ordinario: Líneas del escepticismo y romanticismo",
+     "author": "Cavell",
+     "language": "es"
+    },
+    {
+     "title": "En quête de l'ordinaire. Scepticisme et romantisme (1988)",
+     "author": "Cavell",
+     "language": "fr"
+    }
+   ],
+   "original": "In Quest of the Ordinary: Lines of Skepticism and Romanticism (English, 1988)",
+   "basis": "confirmed",
+   "evidence": "BNF: En quête de l'ordinaire scepticisme et romantisme <- In quest of the ordinary : lines of skepticism and romantici",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Adventures of the Dialectic",
+     "author": "Merleau-Ponty",
+     "language": "en"
+    },
+    {
+     "title": "Les Aventures de la dialectique",
+     "author": "Merleau-Ponty",
+     "language": "fr"
+    }
+   ],
+   "original": "Les Aventures de la dialectique (French, 1955)",
+   "basis": "confirmed",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "A Treatise of Human Nature: Being an Attempt to Introduce the Experimental Method of Reasoning into Moral Subjects",
+     "author": "Hume",
+     "language": "en"
+    },
+    {
+     "title": "A Treatise of Human Nature",
+     "author": "Hume",
+     "language": "en"
+    },
+    {
+     "title": "Tratado da natureza humana: uma tentativa de introduzir o método experimental de raciocínio nos assuntos morais",
+     "author": "Hume",
+     "language": "pt"
+    },
+    {
+     "title": "Traktaat over de menselijke natuur",
+     "author": "Hume",
+     "language": "nl"
+    }
+   ],
+   "original": "A Treatise of Human Nature (English, 1739–40)",
+   "basis": "confirmed",
+   "evidence": "BNF: A Treatise of human nature <- Treatise of human nature; BNF: A treatise of human nature <- Treatise of human nature; BNF: Traité de la nature humaine <- Treatise of human nature; BNF: Traité de la nature humaine <- A treatise on human nature; BNF: El sentimiento como racionalidad la filosofía de la creencia <- Contient un extrait en langue originale du \"Treatise of huma; BNF: Traité de la nature humaine essai pour introduire la méthode <- Treatise of human nature; BNF: Traité de la nature h",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Capital: Critique of Political Economy, Volume 1",
+     "author": "Marx",
+     "language": "en"
+    },
+    {
+     "title": "Capital, Vol. I",
+     "author": "Marx",
+     "language": "en"
+    },
+    {
+     "title": "Il capitale, libro I",
+     "author": "Marx",
+     "language": "it"
+    }
+   ],
+   "original": "Das Kapital. Kritik der politischen Ökonomie, Erster Band (German, 1867)",
+   "basis": "confirmed",
+   "evidence": "BNF: Le capital critique de l'économie politique <- Das Kapital : Kritik der politischen Oekonomie; BNF: Karl Marx. Le Capital, critique de l'économie politique... . <- Das Kapital; DNB: Shihonron 1-1 <- Das Kapital; DNB: Shihonron 1-2 <- Das Kapital; DNB: Le capital critique de l'économie politique <- Das Kapital : Kritik der politischen Ökonomie.; BNF: @ [Das Kapital]. @ <- Das Kapital; BNF: Le capital <- Das Kapital; BNF: Das Kapital... III. III <- Das Kapital; BNF: Das Kapital <- D",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Revelation Comes from Elsewhere: A Contribution to a Critical History and a Phenomenal Concept of Revelation",
+     "author": "Marion",
+     "language": "en"
+    },
+    {
+     "title": "Da altrove, la rivelazione. Contributo a una storia critica e a un concetto fenomenico di rivelazione",
+     "author": "Marion",
+     "language": "it"
+    },
+    {
+     "title": "D'ailleurs, la révélation",
+     "author": "Marion",
+     "language": "fr"
+    }
+   ],
+   "original": "D'ailleurs, la révélation: Contribution à une histoire critique et à un concept phénoménal de révélation (French)",
+   "basis": "probable",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Working Sovereign: Labour and Democratic Citizenship",
+     "author": "Honneth",
+     "language": "en"
+    },
+    {
+     "title": "Der arbeitende Souverän. Eine normative Theorie der Arbeit",
+     "author": "Honneth",
+     "language": "de"
+    },
+    {
+     "title": "Le souverain laborieux. Une théorie normative du travail",
+     "author": "Honneth",
+     "language": "fr"
+    }
+   ],
+   "original": "Der arbeitende Souverän. Eine normative Theorie der Arbeit (German, 2023)",
+   "basis": "confirmed",
+   "evidence": "DNB: The working sovereign labour and democratic citizenship <- Der arbeitende Souverän; BNF: Le souverain laborieux une théorie normative du travail <- Der arbeitende Souverän : eine normative Theorie der Arbeit; DNB: Le souverain laborieux une théorie normative du travail <- Der arbeitende Souverän",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Poverty of Our Freedom: Essays 2012-2019",
+     "author": "Honneth",
+     "language": "en"
+    },
+    {
+     "title": "The Poverty of Our Freedom",
+     "author": "Honneth",
+     "language": "en"
+    },
+    {
+     "title": "Die Armut unserer Freiheit. Aufsätze 2012-2019",
+     "author": "Honneth",
+     "language": "de"
+    }
+   ],
+   "original": "Die Armut unserer Freiheit. Aufsätze 2012-2019 (German, 2020)",
+   "basis": "confirmed",
+   "evidence": "BNF: The poverty of our freedom essays 2012-2019 <- Die Armut unserer Freiheit; BNF: The poverty of our freedom essays 2012-2019 <- Traduit de l'allemand; DNB: The poverty of our freedom essays 2012-2019 <- Die Armut unserer Freiheit; DNB: Die Armut unserer Freiheit Aufsätze 2012-2019, arabisch <- Die Armut unserer Freiheit : Aufsätze 2012-2019",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Eichmann In Jerusalem: A Report on the Banality of Evil",
+     "author": "Arendt",
+     "language": "en"
+    },
+    {
+     "title": "Eichmann en Jerusalén: Un estudio sobre la banalidad del mal",
+     "author": "Arendt",
+     "language": "es"
+    },
+    {
+     "title": "La Banalità del Male. Eichmann a Gerusalemme",
+     "author": "Arendt",
+     "language": "it"
+    }
+   ],
+   "original": "Eichmann in Jerusalem: A Report on the Banality of Evil (English)",
+   "basis": "confirmed",
+   "evidence": "DNB: Eichmann u Jeruzalemu izvještaj o banalnosti zla <- Eichmann in Jerusalem; DNB: Eichmann v Jeruzalemu poročilo o banalnosti zla <- Eichmann in Jerusalem; DNB: Eichmann in Jerusalem ein Bericht von der Banalität des Bö <- Eichmann in Jerusalem; DNB: Aĭkhman v I︠E︡︡rusalymi rozpovid' pro banal'nist' zla <- Eichmann in Jerusalem.; DNB: Eichmann ở Jerusalem Ký sự pháp đình: Một phóng su <- Eichmann in Jerusalem : a report on the banality of evil / H; DNB: Aiḫmān fi 'l-Quds tafa",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Justice for Animals: Our Collective Responsibility",
+     "author": "Nussbaum",
+     "language": "en"
+    },
+    {
+     "title": "Gerechtigkeit für Tiere",
+     "author": "Nussbaum",
+     "language": "de"
+    },
+    {
+     "title": "Gerechtigkeit für Tiere. Unsere kollektive Verantwortung",
+     "author": "Nussbaum",
+     "language": "de"
+    }
+   ],
+   "original": "Justice for Animals: Our Collective Responsibility (English)",
+   "basis": "confirmed",
+   "evidence": "DNB: Gerechtigkeit für Tiere unsere kollektive Verantwortung <- Justice for animals; DNB: Gerechtigkeit für Tiere Unsere kollektive Verantwortung <- Justice for animals",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Cosmopolitan Tradition: A Noble but Flawed Ideal",
+     "author": "Nussbaum",
+     "language": "en"
+    },
+    {
+     "title": "La tradición cosmopolita. Un noble e imperfecto ideal",
+     "author": "Nussbaum",
+     "language": "es"
+    }
+   ],
+   "original": "The Cosmopolitan Tradition: A Noble but Flawed Ideal (English)",
+   "basis": "confirmed",
+   "evidence": "DNB: Kosmopolitismus Revision eines Ideals <- The cosmopolitan tradition",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Signature of All Things: On Method",
+     "author": "Agamben",
+     "language": "en"
+    },
+    {
+     "title": "The signature of all things: on method, Luca D'Isanto with Kevin Attell (tr.)",
+     "author": "Agamben",
+     "language": "en"
+    },
+    {
+     "title": "Signatura Rerum: Zur Methode",
+     "author": "Agamben",
+     "language": "de"
+    },
+    {
+     "title": "Signatura rerum. Über die Methode",
+     "author": "Agamben",
+     "language": "de"
+    }
+   ],
+   "original": "Signatura rerum: Sul metodo (Italian, 2008)",
+   "basis": "probable",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Religion For Thought: Writings and Lectures, Volume 5",
+     "author": "Ricoeur",
+     "language": "en"
+    },
+    {
+     "title": "La religion pour penser. Écrits et conférences, 5",
+     "author": "Ricoeur",
+     "language": "fr"
+    }
+   ],
+   "original": "La religion pour penser. Écrits et conférences, 5 (French)",
+   "basis": "probable",
+   "evidence": "",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Also a History of Philosophy, Vol: III: Rational Freedom: Traces of the Discourse on Faith and Knowledge",
+     "author": "Habermas",
+     "language": "en"
+    },
+    {
+     "title": "Une histoire de la philosophie. Tome II, Liberté nationnelle. Traces des discours sur la foi et le savoir",
+     "author": "Habermas",
+     "language": "fr"
+    }
+   ],
+   "original": "Auch eine Geschichte der Philosophie, Band 2: Vernünftige Freiheit (German)",
+   "basis": "probable",
+   "evidence": "BNF: Une histoire de la philosophie <- Auch eine Geschichte der Philosophie; BNF: La constellation occidentale de la foi et du savoir <- Die okzidentale Konstellation von Glauben und Wissen; BNF: Liberté rationnelle, traces des discours sur la foi et le sa <- Vernünftige Freiheit, Spuren des Diskurses über Glauben und ; BNF: Auch eine Geschichte der Philosophie <- Auch eine Geschichte der Philosophie; DNB: La constellation occidentale de la foi et du savoir <- Die okzidentale Konstellation v",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Things Needed to Get Better: Conversations with Stefan Müller-Doohm and Roman Yos",
+     "author": "Habermas",
+     "language": "en"
+    },
+    {
+     "title": "»Es musste etwas besser werden …« Gespräche mit Stefan Müller-Doohm und Roman Yos",
+     "author": "Habermas",
+     "language": "de"
+    }
+   ],
+   "original": "»Es musste etwas besser werden …« Gespräche mit Stefan Müller-Doohm und Roman Yos (German)",
+   "basis": "confirmed",
+   "evidence": "DNB: Things needed to get better conversations with Stefan Mülle <- \"Es musste etwas besser werden …\"; BNF: Things Needed to Get Better Conversations with Stefan Müller <- Things Needed to Get Better",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Les Hermaphrodites",
+     "author": "Foucault",
+     "language": "fr"
+    },
+    {
+     "title": "Die Hermaphroditen",
+     "author": "Foucault",
+     "language": "de"
+    }
+   ],
+   "original": "Les Hermaphrodites (French)",
+   "basis": "confirmed",
+   "evidence": "DNB: Die Hermaphroditen <- Les Hermaphrodites; DNB: Die Hermaphroditen <- Les hermaphrodites",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "Being and time",
+     "author": "Heidegger",
+     "language": "en"
+    },
+    {
+     "title": "Being and Time: An Annotated Translation",
+     "author": "Heidegger",
+     "language": "en"
+    },
+    {
+     "title": "Sein und Zeit",
+     "author": "Heidegger",
+     "language": "de"
+    },
+    {
+     "title": "Being and Time. A Translation of \"Being and Time\"",
+     "author": "Heidegger",
+     "language": "en"
+    },
+    {
+     "title": "Ser y Tiempo",
+     "author": "Heidegger",
+     "language": "es"
+    },
+    {
+     "title": "Ser y Tiempo (4a Ed.)",
+     "author": "Heidegger",
+     "language": "es"
+    },
+    {
+     "title": "Bycie i czas",
+     "author": "Heidegger",
+     "language": "pl"
+    },
+    {
+     "title": "Butis ir laikas",
+     "author": "Heidegger",
+     "language": "lt"
+    }
+   ],
+   "original": "Sein und Zeit (German, 1927)",
+   "basis": "confirmed",
+   "evidence": "DNB: Being and time an annotated translation <- Sein und Zeit.; DNB: Being and time an annotated translation <- Translated from the German; DNB: Encounters with Heidegger a journey into being and time <- Rencontres avec Heidegger; DNB: On Being and time the section on Heidegger in Charles Malik' <- The metaphysics of time in the philosophies of A.N. Whiteh; BNF: Being and time <- Sein und Zeit; BNF: Being and time <- Traduit de l'allemand d'après la 7è éd.; BNF: Being and time <- Traduit de l'",
+   "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The History of Beyng",
+     "author": "Heidegger",
+     "language": "en"
+    },
+    {
+     "title": "L'Histoire de l'estre",
+     "author": "Heidegger",
+     "language": "fr"
+    },
+    {
+     "title": "La Storia dell'essere",
+     "author": "Heidegger",
+     "language": "it"
+    }
+   ],
+   "original": "Die Geschichte des Seyns (German, GA 69)",
+   "basis": "confirmed",
+   "evidence": "DNB: L' histoire de l'estre <- Die Geschichte des Seyns; BNF: L'histoire de l'estre <- Die Geschichte des Seyns : 1938-40; BNF: L'histoire de l'estre <- Κοινóv aus der Geschichte des Seyns : 1939-40; BNF: L'histoire de l'estre <- Réunit : \"1, L'histoire de l'estre : 1938-1940\", trad. de \"D; DNB: The history of Beyng <- Geschichte des Seyns; BNF: The history of Beyng <- Die Geschichte des Seyns; BNF: The history of Beyng <- Traduit de l'allemand",
+   "decided": "2026-12-24"
+  }
+ ],
+ "separate": [
+  {
+   "editions": [
+    {
+     "title": "Feminism in Revolt: An Anthology",
+     "author": "Lonzi"
+    },
+    {
+     "title": "Sputiamo su Hegel, ed Altri Scritti",
+     "author": "Lonzi"
+    }
+   ],
+   "reason": "Anthology; contents differ from the Italian collection"
+  },
+  {
+   "editions": [
+    {
+     "title": "Tras Las Raíces De Kuhn",
+     "author": "Mayoral"
+    },
+    {
+     "title": "Thomas S",
+     "author": "Mayoral"
+    },
+    {
+     "title": "Thomas S. Kuhn. La búsqueda de la estructura",
+     "author": "Mayoral"
+    },
+    {
+     "title": "Thomas Kuhn: From physics to philosophy of science",
+     "author": "Mayoral"
+    }
+   ],
+   "reason": "Two Kuhn books by one author; no source says one translates the other"
+  },
+  {
+   "editions": [
+    {
+     "title": "Le Philosophe du dimanche : la vie et la pensée d'Alexandre Kojève",
+     "author": "Filoni"
+    },
+    {
+     "title": "The Life and Thought of Alexandre Kojève",
+     "author": "Filoni"
+    }
+   ],
+   "reason": "Earlier version of the biography"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Study of Zhuangzi’s Philosophy 莊子哲學研究",
+     "author": "Yang"
+    },
+    {
+     "title": "A Study on the Philosophy of the Zhuangzi",
+     "author": "Yang"
+    }
+   ],
+   "reason": "Probably the English edition of the Chinese book; no source found"
+  },
+  {
+   "editions": [
+    {
+     "title": "When metaphysics meets biology: Kantian approaches to the concept of organism",
+     "author": "Huneman"
+    },
+    {
+     "title": "Métaphysique et biologie: Kant et la constitution du concept d'organisme",
+     "author": "Huneman"
+    }
+   ],
+   "reason": "English book is 562 pages and may be a new work; no source found"
+  },
+  {
+   "editions": [
+    {
+     "title": "Am Ende des Fortschritts. Überleben in den Ruinen des Kapitalismus",
+     "author": "Saito"
+    },
+    {
+     "title": "Marx in the Anthropocene: Towards the Idea of Degrowth Communism",
+     "author": "Saito"
+    }
+   ],
+   "reason": "Translates a different Japanese book, says the German library"
+  },
+  {
+   "editions": [
+    {
+     "title": "Where We Stand: Class Matters",
+     "author": "Hooks"
+    },
+    {
+     "title": "Classe et race",
+     "author": "hooks"
+    }
+   ],
+   "reason": "French book is described as four essays, so probably a selection"
+  },
+  {
+   "editions": [
+    {
+     "title": "The ignorance of the philosopher: why did Plato not write the “unwritten doctrine”?",
+     "author": "Ferber"
+    },
+    {
+     "title": "Die Unwissenheit des Philosophen, oder, warum hat Plato die \"ungeschriebene Lehre\" nicht geschrieben?",
+     "author": "Ferber"
+    },
+    {
+     "title": "Warum hat Platon die 'ungeschriebene Lehre' nicht geschrieben?",
+     "author": "Ferber"
+    }
+   ],
+   "reason": "Two German versions (1991, 2007); unclear which was translated"
+  },
+  {
+   "editions": [
+    {
+     "title": "Le Relativisme moral",
+     "author": "Lukes"
+    },
+    {
+     "title": "Moral Relativism",
+     "author": "Lukes"
+    },
+    {
+     "title": "The Diversity of Morals",
+     "author": "Lukes"
+    }
+   ],
+   "reason": "Different books"
+  },
+  {
+   "editions": [
+    {
+     "title": "Formes de vie",
+     "author": "Jaeggi"
+    },
+    {
+     "title": "Critique of Forms of Life",
+     "author": "Jaeggi"
+    }
+   ],
+   "reason": "Unclear which book was reviewed"
+  },
+  {
+   "editions": [
+    {
+     "title": "Ideas for the Philosophy of the History of Mankind",
+     "author": "Herder"
+    },
+    {
+     "title": "Ideen zur Philosophie der Geschichte der Menschheit. Werke III, Band 2 (2 Teilbände)",
+     "author": "Herder"
+    }
+   ],
+   "reason": "Probably the commentary volume of a critical edition"
+  },
+  {
+   "editions": [
+    {
+     "title": "Understanding Violence: The Intertwining of Morality, Religion, Capitalism, and Violence: A Philosophical Stance",
+     "author": "Magnani"
+    },
+    {
+     "title": "Filosofia della violenza",
+     "author": "Magnani"
+    },
+    {
+     "title": "Understanding Violence: The Intertwining of Morality, Religion and Violence: A Philosophical Stance",
+     "author": "Magnani"
+    },
+    {
+     "title": "Understanding Violence, The Intertwining of Morality, Religion and Violence: A Philosophical Stance. Studies in Applied Philosophy, Epistemology and Rational Ethics, Volume 1",
+     "author": "Magnani"
+    }
+   ],
+   "reason": "English second edition has added chapters; no source for the Italian"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Ethics of Artificial Intelligence",
+     "author": "Floridi"
+    },
+    {
+     "title": "Etica dell'intelligenza artificiale. Sviluppi, opportunità, sfide",
+     "author": "Floridi"
+    }
+   ],
+   "reason": "A review calls the Italian a reduced version of the English"
+  },
+  {
+   "editions": [
+    {
+     "title": "Der letzte Mensch. Wohin steuert die Welt?",
+     "author": "Fukuyama"
+    },
+    {
+     "title": "The End of History and the Last Man",
+     "author": "Fukuyama"
+    },
+    {
+     "title": "La fine della storia e l'ultimo uomo",
+     "author": "Fukuyama"
+    },
+    {
+     "title": "Konec dejin a poslední clovek",
+     "author": "Fukuyama"
+    },
+    {
+     "title": "Kraj povijesti i posljednji covjek",
+     "author": "Fukuyama"
+    }
+   ],
+   "reason": "Translates \"In the Realm of the Last Man\", not \"The End of History\""
+  },
+  {
+   "editions": [
+    {
+     "title": "The Joy of Consent: A Philosophy of Good Sex",
+     "author": "Garcia"
+    },
+    {
+     "title": "Das Gespräch der Geschlechter. Eine Philosophie der Zustimmung",
+     "author": "Garcia"
+    }
+   ],
+   "reason": "Author may have reworked the English version; no source found"
+  },
+  {
+   "editions": [
+    {
+     "title": "Des choses divines et de leur révélation",
+     "author": "Jacobi"
+    },
+    {
+     "title": "On the Divine Things and Their Revelation",
+     "author": "Jacobi"
+    }
+   ],
+   "reason": "French volume also holds other texts"
+  },
+  {
+   "editions": [
+    {
+     "title": "A Treatise of Human Nature: A Critical Edition (2 vols.)",
+     "author": "Hume"
+    },
+    {
+     "title": "A Treatise of Human Nature: Being an Attempt to Introduce the Experimental Method of Reasoning into Moral Subjects",
+     "author": "Hume"
+    }
+   ],
+   "reason": "Critical edition with a volume of commentary"
+  },
+  {
+   "editions": [
+    {
+     "title": "Traité de la nature humaine, Livre I: L'entendement",
+     "author": "Hume"
+    },
+    {
+     "title": "A Treatise of Human Nature: Being an Attempt to Introduce the Experimental Method of Reasoning into Moral Subjects",
+     "author": "Hume"
+    }
+   ],
+   "reason": "Book I only"
+  },
+  {
+   "editions": [
+    {
+     "title": "Das Kapital. Kritik der Politischen Ökonomie. Erster Band. 6 CDs",
+     "author": "Marx"
+    },
+    {
+     "title": "Capital: Critique of Political Economy, Volume 1",
+     "author": "Marx"
+    }
+   ],
+   "reason": "Audio edition, probably abridged"
+  },
+  {
+   "editions": [
+    {
+     "title": "Sur Foucault. 1. Les formes du savoir",
+     "author": "Deleuze"
+    },
+    {
+     "title": "El saber. Curos sobre Foucault, tome I",
+     "author": "Deleuze"
+    }
+   ],
+   "reason": "Two separately prepared editions of the same lectures"
+  },
+  {
+   "editions": [
+    {
+     "title": "Aberglaube aus zweiter Hand",
+     "author": "Adorno"
+    },
+    {
+     "title": "Filosofía y Superstición",
+     "author": "Adorno"
+    }
+   ],
+   "reason": "One essay against a collection"
+  }
+ ]
+}

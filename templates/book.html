@@ -18,7 +18,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='coverage1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='editions1') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
     <script type="application/ld+json">{{ jsonld | safe }}</script>
 </head>
@@ -34,6 +34,17 @@
         {% if byline %}by {{ byline }} &middot; {% endif %}{% if symposia %}{% if reviews %}<a href="#reviews">{{ reviews | length }} review{{ '' if reviews | length == 1 else 's' }}</a> and {% endif %}{% if symposia | length == 1 %}<a href="#{{ symposia[0].anchor }}">1 symposium</a>{% else %}<a href="#{{ symposia[0].anchor }}">{{ symposia | length }} symposia</a>{% endif %} ({{ symposia | sum(attribute='size') }} contributions){% else %}{{ review_count_text }}{% endif %}{% if years %} &middot; {{ years }}{% endif %}
     </p>
 
+    {% if also_as %}
+    <p class="also-as">Also published as {% for name, title in also_as %}<em>{{ title }}</em> ({{ name }}){{ "; " if not loop.last }}{% endfor %}</p>
+    {% endif %}
+    {% if languages %}
+    <div class="edition-filter" id="edition-filter" role="group" aria-label="Edition reviewed" hidden>
+        <button type="button" data-language="" aria-pressed="true">All editions ({{ languages | sum(attribute=2) }})</button>
+        {% for code, name, n in languages %}<button type="button" data-language="{{ code }}" aria-pressed="false">{{ name }} ({{ n }})</button>
+        {% endfor %}
+    </div>
+    {% endif %}
+
     <div class="book-actions">
         <button type="button" id="book-alert" hidden data-slug="{{ book.slug }}" data-title="{{ book.title }}" data-author="{{ byline }}" aria-expanded="false">&#128276; Alert me about new reviews</button>
         {% if open_count %}
@@ -44,9 +55,10 @@
     </div>
 
     {% macro row(r, contribution=false) %}
-                <tr data-access="{{ r.access }}">
+                <tr data-access="{{ r.access }}"{% if r.language %} data-language="{{ r.language }}"{% endif %}>
                     <td>{% if r.reviewer %}{% if not contribution %}<span class="mobile-only">Reviewed by </span>{% endif %}{{ by.names(r) }}{% else %}{{ r.role or "Reviewer not recorded" }}{% endif %}{% if r.role and r.reviewer %} <span class="role">{{ r.role }}</span>{% endif %}
-                    {%- if contribution and r.title %}<span class="contribution">{{ r.title }}</span>{% endif %}</td>
+                    {%- if contribution and r.title %}<span class="contribution">{{ r.title }}</span>{% endif %}
+                    {%- if r.edition %}<span class="edition">Reviews the {{ r.edition.name }} edition{% if r.edition.title != also_titles[r.language] %}, <em>{{ r.edition.title }}</em>{% endif %}</span>{% endif %}</td>
                     {% if not contribution %}<td><a href="/journal/{{ r.journal | url_encode }}">{{ r.journal }}</a>{% if r.citation %}<span class="cite">, {{ r.citation }}</span>{% endif %}</td>
                     <td class="date">{{ r.date }}</td>{% endif %}
                     <td>{{ r.access or "Access unknown" }}</td>
@@ -91,6 +103,8 @@
     </section>
     {% endfor %}
 
+    {% if languages and open_count %}<p id="no-match" class="muted" hidden>No reviews match both choices.</p>{% endif %}
+
     {% if subfields %}
     <p class="page-cta">
         {% for code, name in subfields %}<a href="/subfield/{{ code }}" class="quick-action-btn">{{ name }}</a> {% endfor %}
@@ -127,21 +141,49 @@
         button.setAttribute("aria-expanded", String(open));
     });
     var only = document.getElementById("open-only");
-    if (!only) return;
-    only.hidden = false;
-    only.querySelector("input").addEventListener("change", function () {
-        var on = this.checked;
+    var editions = document.getElementById("edition-filter");
+    var box = only && only.querySelector("input");
+    var language = "";
+    function apply() {
+        var open = Boolean(box && box.checked);
         document.querySelectorAll(".book-section").forEach(function (section) {
             var shown = 0;
             section.querySelectorAll("tbody tr").forEach(function (row) {
-                row.hidden = on && row.dataset.access !== "Open";
+                row.hidden = (open && row.dataset.access !== "Open") ||
+                    (language !== "" && row.dataset.language !== language);
                 if (!row.hidden) shown += 1;
             });
             section.hidden = !shown;
             var count = section.querySelector("[data-total]");
-            if (count) count.textContent = on ? shown + " of " + count.dataset.total : count.dataset.total;
+            if (count) count.textContent = open || language ? shown + " of " + count.dataset.total : count.dataset.total;
         });
-    });
+        var none = document.getElementById("no-match");
+        if (none) none.hidden = Boolean(document.querySelector(".book-section:not([hidden])"));
+    }
+    if (only) {
+        only.hidden = false;
+        box.addEventListener("change", apply);
+    }
+    if (editions) {
+        editions.hidden = false;
+        var choose = function (code) {
+            language = editions.querySelector('[data-language="' + code + '"]') ? code : "";
+            editions.querySelectorAll("button").forEach(function (b) {
+                b.setAttribute("aria-pressed", String(b.dataset.language === language));
+            });
+            apply();
+        };
+        // The old address of a translation arrives as #edition-de.
+        var asked = function () { return (/^#edition-([a-z]{2})$/.exec(location.hash) || ["", ""])[1]; };
+        editions.addEventListener("click", function (event) {
+            var b = event.target.closest("button");
+            if (!b) return;
+            choose(b.dataset.language);
+            history.replaceState(null, "", location.pathname + (language ? "#edition-" + language : ""));
+        });
+        window.addEventListener("hashchange", function () { choose(asked()); });
+        choose(asked());
+    }
 })();
 </script>
 </body>
