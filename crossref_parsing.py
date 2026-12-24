@@ -1314,6 +1314,119 @@ def _parse_inverted_author_title(title: str):
     }
 
 
+# --- Plain citations: "Title. [By] Names. Place, Publisher, year. Pp." ------
+# Heythrop, Bioethics, EJP, Constellations, Hypatia and others deposit the whole
+# citation as the title, often with the spaces round the names lost. Read only
+# when the names are names and what follows them is an imprint; otherwise the
+# older parsers have their turn. Checked against 790 citations read by hand and
+# by model (2026-12-23).
+_PC_PARTICLE = r"(?:van|von|de|der|den|di|da|del|della|la|le|du|dos|ten|ter|zu|af|al|bin|ibn|O['’]|d['’])"
+_PC_WORD = r"(?:[A-ZÀ-ÞĀ-Ž][\w'’À-ɏ]*(?:-[\w'’À-ɏ]+)*)"
+_PC_NAME = re.compile(r"^(?:%s|[A-Z]\.(?:-?[A-Z]\.)*)(?:\s+(?:%s|%s|[A-Z]\.(?:-?[A-Z]\.)*)){0,4}\s+%s(?:,?\s+(?:Jr|Sr|III|II)\.?)?$"
+                      % (_PC_WORD, _PC_PARTICLE, _PC_WORD, _PC_WORD))
+_PC_ORDER = re.compile(r"(?:,?\s+|(?<=[a-zà-ÿ]),?)(S\.\s?J|O\.\s?P|O\.\s?S\.\s?B|O\.\s?F\.\s?M|O\.\s?Cist|S\.\s?V\.\s?D|SJ|OP|OSB|OFM|CPS)\.?(?=$|[,;.\s])")
+_PC_TITLEWORD = re.compile(r"\b(?:The|Of|And|In|On|For|To|An|A(?=\s)|With|From|First|Second|Third|World|Women|Writings|Academic|Library|Philosophy|Ethics|Theory|Politics|History|Essays?|Society|Studies|Press|"
+                           r"Publish\w*|Books|University|Verlag|Volume|Vol|Edition|Series|New|Introduction|Reader|Companion|Handbook)\b")
+_PC_PLACE = (r"(?:(?:St\.\s)?[A-ZÀ-Þ][\w'’À-ɏ]+(?:[\s/-]+(?:am|on|upon|de|and|&|[A-ZÀ-Þ][\w'’À-ɏ]*)){0,6}(?:,\s*(?:and\s)?[A-Z][\w. ]{0,18}){0,4}\s?:\s)")
+_PC_IMPRINT = re.compile(
+    r"^[\s.,;]*(?:(?:Foreword|Translated|Edited|Introduction|With an?)\b|\(?Pp?\.\s*[\dxvil]|\d+\s*pp\b|ISBN|%s|(?:London|New York|NY|Cambridge|Oxford|Princeton|Chicago|Leiden|Berlin|Paris)\b|"
+    r"\(?(?:[A-ZÀ-Þ][\w.&'’-]*\s+){0,5}(?:University|Press|Publish\w*|Books|Verlag|Routledge|Bloomsbury|Brill|Palgrave|Springer|Polity|Norton)\b)" % _PC_PLACE)
+_PC_EDITOR = re.compile(r"\s*\(?\b(?:[Ee]ds?\.|[Ee]ditors?\b)\)?")
+_PC_SIGN = re.compile(r"\bPp?\.\s*[\dxvil]|\d\s*pp\b|\bISBN|\bPress\b.*\b(?:19|20)\d\d\b|:\s[^:]{3,60},\s*(?:19|20)\d\d\b")
+
+
+def _pc_people(text):
+    """['Ben P. White', 'Lindy Willmott'], or None if any part is not a name."""
+    text = re.split(r",\s*(?:[Ee]ds?\.|edited by)\s+(?=[A-Z])", text)[0]
+    text = _PC_ORDER.sub('', _unglue_names(_PC_EDITOR.sub('', text)).strip(' .,;'))
+    text = re.sub(r"([A-Z]\.)(?=[A-Z][a-z])", r"\1 ", text)
+    text = re.sub(r",?\s+et al$", '', text)
+    text = re.sub(r",\s*(Jr|Sr)\b\.?", r" \1.", text)
+    parts = [p.strip() for p in re.split(r"\s*,\s*(?:and\s+|&\s*)?|\s+(?:and|&)\s+", text) if p.strip()]
+    if len(parts) == 2 and ',' in text and re.fullmatch(_PC_WORD, parts[0]) and re.fullmatch(r"%s(?:\s+[A-Z]\.?)?" % _PC_WORD, parts[1]):
+        parts = [parts[1] + ' ' + parts[0]]            # "Groll, Daniel"
+    if not 1 <= len(parts) <= 8:
+        return None
+    for part in parts:
+        if not _PC_NAME.match(part) or re.search(r"(?:^|\s)(?:[A-Z]|Mc|Mac|De|Di|Du|La|Le|Van|Von|Del|St|Grand|San|Los|South|North|West|East|Ann|Notre|Fort|Baton|Santa|Den|Saint|Buenos|Tel|Hong|Hill|Haven|York|Rapids|Angeles|Francisco|Arbor|Bend|Oxford|Cambridge|London|Princeton|Chicago|Leiden|Berlin|Paris|Stanford|Routledge|Indiana|Yale|Harvard|Duke|Fordham|Cornell|Columbia|Polity|Brill)$", part) or _PC_TITLEWORD.search(part) or _CITE_PUB.search(part):
+            return None
+    return parts
+
+
+def _pc_lead(rest):
+    """(people, edited) for the names opening `rest`, when an imprint follows them."""
+    # A stop, comma or bracket ends the names; failing that the last space, or
+    # the last place two words were run together ("ScottShapiro Cambridge: ...").
+    ends = []
+    order_of = _PC_ORDER.search(rest[:80])
+    for shape, order in ((r"[.,;]\s|\s?\(|(?<=[a-zà-ÿ])\.(?=[A-Z])", 1), (r"\s", -1), (r"(?<=[a-zà-ÿ])(?=[A-Z])", -1)):
+        ends += [m.start() for m in re.finditer(shape, rest[:300])][::order]
+    for end in ends:
+        after = rest[end:]
+        mark = re.match(r"[\s,]*\(?(?:[Ee]ds?\.?|[Ee]ditors?)\)[\s.,]*", after)
+        if not _PC_IMPRINT.match(after[mark.end():] if mark else after):
+            continue
+        people = _pc_people(rest[:end])
+        if people:
+            if order_of and len(people) == 1 and order_of.start() <= end + 8:
+                people = [people[0] + '|' + '.'.join(re.findall(r"Cist|[A-Z]", order_of.group(1))) + '.']
+            return people, bool(mark)
+    return None
+
+
+def _pc_result(title, people, edited):
+    title = re.sub(r"\s+([.,:;])", r"\1", title).strip(' ,;')
+    title = re.sub(r"[.,]\s+[Tt]rans(?:lated)?\.?$", '', title)
+    title = title if title.endswith('...') else title.rstrip('.')
+    if len(title) < 4 or not re.search(r"[A-Za-zÀ-ɏ]{3}", title) or title.count('(') != title.count(')') or re.search(r"\bPp\.|\bpp\b|\bISBN|University Press|Verlag|[£€$]\s?\d", title):
+        return None
+    name, _, religious = people[-1].partition('|')
+    head, _, last = name.rpartition(' ')
+    if last.rstrip('.') in ('Jr', 'Sr', 'II', 'III'):
+        head, _, sur = head.rpartition(' ')
+        last = f"{sur} {last}"
+    first = (', '.join(people[:-1]) + ' and ' if len(people) > 1 else '') + head
+    last += ', ' + religious if religious else ''
+    return {'book_title': title, 'book_author_first': first, 'book_author_last': last, 'is_edited_volume': edited,
+            'has_multiple_authors': len(people) > 1, 'needs_doi_scrape': False, 'format': 'plain_citation'}
+
+
+def _parse_plain_citation(title: str):
+    bold = re.search(r"<b>.{4,}?</b>.*\d", title or '', re.S)      # "Headline <b>Title</b>, by X, Place, ..."
+    t = re.sub(r"</?[a-zA-Z]+>", '', bold.group(0) if bold else title or '').replace('&amp;', '&')
+    t = re.sub(r"\s+", ' ', re.sub('[\u2010\u2011]', '-', t)).strip()
+    if not _PC_SIGN.search(t) or re.match(r"(?:book )?review", t, re.I) or ' - ' in t or re.search(r"\d\d?\.\s*[A-Z].*\bPp?\.\s*\d.*\bPp?\.\s*\d", t):
+        return None
+    # "Names (editors), Title. Place: Publisher" (Hypatia)
+    m = re.match(r"^([^:]{5,200}?)\s*\((?:editors?|[Ee]ds?\.?)\)[,:]?\s+(?=[\"'“‘]?[A-ZÀ-Þ])", t)
+    edited = bool(m)
+    if not m and not re.search(r"\beds?\b|\(editor|\(author|[Ee]dited by", t[:260]):
+        m = re.match(r"^([^:,]{5,60}),\s*(?=[\"'“‘]?[A-ZÀ-Þ])", t)
+    if m:
+        people, body = _pc_people(m.group(1)), t[m.end():]
+        tail = (re.search(r"(?<![A-Z]\.[A-Z])\.\s+(?=%s)" % _PC_PLACE, body)
+                or (list(re.finditer(r",\s+(?=[A-ZÀ-Þ][\w'’/-]+(?:\s(?:and\s)?[A-ZÀ-Þ][\w'’/-]+){0,3}(?:,\s[A-Z][\w.]{1,12})?\s?:\s?[A-ZÀ-Þ])", body)) or [None])[0])
+        if people and tail and (edited or not _pc_people(body.split(',')[0])):
+            got = _pc_result(body[:tail.start()], people, edited)
+            if got:
+                return got
+    # "Title. Edited by Names. Pp. ..." and the same with the full stop or space lost
+    for m in re.finditer(r"[.,]?(?:(?<=[a-zà-ÿ?!.,)])|\s)\s*(?:([Ee]dited(?: and (?:translated|introduced))? [Bb]y|[Ee]ds?\. by)|[Bb]y)\s*(?=[A-ZÀ-Þ])", t):
+        got = _pc_lead(t[m.end():])
+        if got and not re.search(r"\b(?:[Tt]ranslat(?:ed|ion)|[Ee]dited|[Ff]oreword|[Ii]ntroduction|Commentary|Preface|[Ee]ds?|edited)[,.]?$", t[:m.start()]):
+            return _pc_result(t[:m.start()] + (t[m.start()] if t[m.start()] in '?!' else ''), got[0], bool(m.group(1)) or got[1])
+    # "Title. Names. Place: Publisher" -- never when the opening words are themselves a name
+    for m in re.finditer(r"[.?!]\s*(?=[A-ZÀ-Þ])", t):
+        head = t[:m.start()] + (t[m.start()] if t[m.start()] != '.' else '')
+        if (len(head.split()) < 4 and ':' not in head and not head.isupper() and not re.search(r"\s[a-z]+\s", head)
+                or _pc_people(head) or re.search(r"\b(?:Tr|Trans|Eds?|Vol|St|Dr|[A-Z])$|\bby\b[^.]*$", head)):
+            continue
+        got = _pc_lead(t[m.end():])
+        if got:
+            return _pc_result(head, *got)
+    return None
+
+
 def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = None) -> Optional[Dict]:
     """
     Auto-detect the format of a Crossref book review title and parse it.
@@ -1347,6 +1460,10 @@ def parse_review_title(title: str, subtitle: str = '', crossref_data: dict = Non
     _roc = _parse_review_of_citation(title)
     if _roc:
         return _roc
+
+    _plain = _parse_plain_citation(title)
+    if _plain:
+        return _plain
 
     # --- "Title. Author, Year. Publisher. pp, price" citation (JAP-style) ---
     # High-priority, tightly gated so it can't hijack other formats.
@@ -2831,7 +2948,9 @@ def subtitle_citation(title: str, subtitle: str) -> Optional[Dict]:
     def tidy(text):
         text = html.unescape(html.unescape(re.sub(r'<[^>]+>', '', text or '')))
         return re.sub(r'\s+', ' ', text).replace(' ,', ',').strip()
-    title, subtitle = tidy(title), tidy(subtitle)
+    # "Headline <b>Title</b>, by X ...": the book is the part in bold
+    bold = re.search(r'\S.*?<b>\s*(.{4,}?)\s*</b>', title or '', re.S)
+    title, subtitle = tidy(bold.group(1) if bold else title), tidy(subtitle)
     pages = re.search(r'\b\d+\s?pp?\b|\bpp?\.', subtitle)
     year = re.search(r'\b(?:1[6-9]|20)\d\d\b', subtitle)
     if not title or not (re.search(r'\bISBN\b|\b97[89]\d{10}\b', subtitle, re.I) or (pages and year)):
