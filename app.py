@@ -847,10 +847,12 @@ def unfollow():
 # (scripts/submissions.py). Nothing sent here is published without a decision.
 SUGGESTION_KINDS = [
     ("details", "Title, author, reviewer or date"), ("link", "Broken or wrong link"), ("not_review", "Not a review"),
-    ("same_book", "Same book as another entry, or a translation of it"), ("open_copy", "A free copy is available"),
+    ("translation", "It is a translation, or has been translated"),
+    ("same_book", "The same book is listed twice"), ("open_copy", "A free copy is available"),
     ("people", "Credited to the wrong person, or two people combined"), ("other", "Something else")]
 _SUGGESTION_FIELDS = ("book_title", "book_author_first_name", "book_author_last_name", "reviewer_first_name",
                       "reviewer_last_name", "publication_source", "publication_date", "link", "other_book", "relation",
+                      "other_language",
                       "source", "comment")
 _DOI = re.compile(r"\b(10\.\d{4,9}/[^\s\"<>?#]+)", re.I)
 
@@ -880,7 +882,9 @@ def suggest():
         for e in entries:
             e["label"] = f"{e['title']} ({e['label'].split(', ', 1)[1]})"
     return render_template("suggest.html", form="correction", kinds=SUGGESTION_KINDS, entries=entries,
-                           book=book["book"] if book else None, person=person["person"] if person else None)
+                           book=book["book"] if book else None, person=person["person"] if person else None,
+                           chosen="translation" if book and request.args.get("about") == "translation" else "",
+                           languages=sorted(EDITION_LANGUAGES.items(), key=lambda x: x[1]))
 
 
 @app.route("/add-review")
@@ -919,9 +923,13 @@ def submit_suggestion():
             return jsonify(error="Links should start with https://" + (" (a DOI is fine too)." if name == "link" else ".")), 400
     if kind in ("add", "link", "open_copy") and not link:
         return jsonify(error="Please give the link" + (" or DOI of the review." if kind == "add" else ".")), 400
+    if kind == "translation":
+        kind, content["relation"] = "same_book", "translation"
+    if content.get("other_language") and content["other_language"] not in EDITION_LANGUAGES:
+        return jsonify(error="Please choose the language from the list."), 400
     needed = {"same_book": "other_book", "people": "comment", "other": "comment"}.get(kind)
     if needed and not content.get(needed):
-        return jsonify(error="Please say which other entry it is." if needed == "other_book" else "Please tell us what is wrong."), 400
+        return jsonify(error="Please give the title of the other one." if needed == "other_book" else "Please tell us what is wrong."), 400
     review_id = form.get("entry", "")
     review_id = int(review_id) if review_id.isdigit() and len(review_id) < 12 else None
     if kind in ("link", "not_review", "open_copy") and not review_id:

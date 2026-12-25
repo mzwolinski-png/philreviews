@@ -25,7 +25,7 @@ PATH = os.path.join(ROOT, "submissions.db")
 APP = "philreviews"
 KEEP_EMAIL_DAYS = 90
 KINDS = {"add": "Missing review", "details": "Wrong details", "link": "Wrong link", "not_review": "Not a review",
-         "same_book": "Same book as another entry", "open_copy": "Free copy", "people": "People mixed up", "other": "Other"}
+         "same_book": "Same book as another entry, or a translation of it", "open_copy": "Free copy", "people": "People mixed up", "other": "Other"}
 #: What Apply can change, by kind; the rest can only be flagged or closed.
 REVIEW_FIELDS = ("reviewer_first_name", "reviewer_last_name", "publication_date")
 BOOK_FIELDS = ("book_title", "book_author_first_name", "book_author_last_name")
@@ -194,7 +194,7 @@ def card(s):
                 if c.get("relation") == "translation":
                     import find_translations
                     guess = lambda b: "en" if find_translations.looks_english(b["title"]) else ""
-                    out["boxes"] = [("language_this", guess(book)), ("language_other", guess(other))]
+                    out["boxes"] = [("language_this", guess(book)), ("language_other", c.get("other_language") or guess(other))]
             else:
                 out["now"].append(("Other entry", c.get("other_book", "")))
                 out["problem"] = "Could not tell which entry is meant."

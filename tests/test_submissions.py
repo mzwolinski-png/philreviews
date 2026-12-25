@@ -80,11 +80,14 @@ class Forms(Base):
         self.assertEqual(self.c.get("/suggest?book=nothing").status_code, 404)
         self.assertEqual(self.c.get("/add-review").status_code, 200)
         self.assertIn('value="Anarchy and Order"', self.c.get("/add-review?book=anarchy-and-order-writer").get_data(as_text=True))
+        self.assertNotIn(" checked", html)
+        self.assertIn('value="translation" checked', self.c.get("/suggest?book=anarchy-and-order-writer&about=translation").get_data(as_text=True))
         self.assertIn("/suggest?book=anarchy-and-order-writer", self.c.get("/book/anarchy-and-order-writer").get_data(as_text=True))
 
     def test_what_is_refused(self):
         for fields in (dict(kind="nonsense", comment="x"), dict(kind="other"), dict(kind="add"), dict(kind="details"),
-                       dict(kind="add", link="javascript:alert(1)"), dict(kind="link", link="see the site"), dict(kind="not_review"), dict(kind="same_book"),
+                       dict(kind="add", link="javascript:alert(1)"), dict(kind="link", link="see the site"), dict(kind="not_review"), dict(kind="same_book"), dict(kind="translation"),
+                       dict(kind="translation", other_book="x", other_language="Klingon"),
                        dict(kind="other", comment="x", email="not an address"), dict(kind="other", comment="x" * 2001),
                        dict(kind="other", comment="x", website="spam"), dict(kind="other", comment="x", ts="")):
             self.assertEqual(self.post(**fields).status_code, 400, fields)
@@ -177,6 +180,13 @@ class Applying(Base):
         self.collect()
         self.assertEqual(self.settle()[0], {})   # one language still missing
         self.settle(language_other="de")
+        work, = json.loads(self.file.read_text(encoding="utf-8"))["works"]
+        self.assertEqual([e["language"] for e in work["editions"]], ["en", "de"])
+
+    def test_a_translation_with_its_language_needs_no_editing(self):
+        self.post(kind="translation", other_book="Anarchie und Ordnung", other_language="de", page=self.PAGE)
+        self.collect()
+        self.assertEqual(self.settle(), ({"apply": 1}, []))
         work, = json.loads(self.file.read_text(encoding="utf-8"))["works"]
         self.assertEqual([e["language"] for e in work["editions"]], ["en", "de"])
 

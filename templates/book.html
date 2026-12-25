@@ -51,6 +51,7 @@
         <label id="open-only" hidden><input type="checkbox"> Show known open-access reviews ({{ open_count }})</label>
         {% endif %}
         <a href="/suggest?book={{ book.slug }}" rel="nofollow">Suggest a correction</a>
+        <a href="/suggest?book={{ book.slug }}&amp;about=translation" rel="nofollow">Suggest a translation</a>
         <a href="/add-review?book={{ book.slug }}" rel="nofollow">Add a missing review</a>
         <div id="alert-holder"></div>
     </div>

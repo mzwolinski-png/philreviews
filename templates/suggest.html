@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
-    {% set heading = "Add a missing review" if form == "review" else "Suggest a correction" %}
+    {% set heading = "Add a missing review" if form == "review" else "Suggest a translation" if chosen else "Suggest a correction" %}
     <title>{{ heading }} | PhilReviews</title>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -48,9 +48,9 @@
             {% for e in entries %}<option value="{{ e.id }}" data-first="{{ e.first }}" data-last="{{ e.last }}" data-date="{{ e.date }}">{{ "Review by " if book }}{{ e.label }}</option>
             {% endfor %}
         </select></div>
-        <fieldset><legend>What&rsquo;s wrong?</legend>
-        {% for code, label in kinds if book or code != "same_book" %}
-            <label class="choice"{% if code in ("link", "not_review", "open_copy") or (person and code == "details") %} data-needs="entry"{% endif %}><input type="radio" name="kind" value="{{ code }}"> {{ label }}</label>
+        <fieldset><legend>What is it about?</legend>
+        {% for code, label in kinds if book or code not in ("same_book", "translation") %}
+            <label class="choice"{% if code in ("link", "not_review", "open_copy") or (person and code == "details") %} data-needs="entry"{% endif %}><input type="radio" name="kind" value="{{ code }}"{% if code == chosen %} checked{% endif %}> {{ label }}</label>
         {% endfor %}
         </fieldset>
         <p id="which-review" class="ask" role="status" hidden>Please choose the review under &ldquo;Which entry?&rdquo; above.</p>
@@ -61,9 +61,12 @@
         </div>
         <div data-kinds="same_book">
             {{ box("other_book", "The other entry", hint="its title, or its address on PhilReviews") }}
-            <fieldset><legend>How are they related?</legend>
-            <label class="choice"><input type="radio" name="relation" value="same" checked> The same edition, listed twice</label>
-            <label class="choice"><input type="radio" name="relation" value="translation"> One is a translation of the other</label></fieldset>
+        </div>
+        <div data-kinds="translation">
+            {{ box("other_book", "Title of the original or translation", id="edition", hint="or its address on PhilReviews") }}
+            <div class="field"><label for="f-other_language">Its language <span class="hint">optional</span></label>
+            <select id="f-other_language" name="other_language"><option value=""></option>{% for code, name in languages %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select></div>
+            <p class="hint">When we list reviews of both, we show them together on one page. If you know of a review we don&rsquo;t have, please <a href="/add-review">add it</a>.</p>
         </div>
         {% endif %}
         <div data-kinds="details" data-target="entry">
@@ -87,6 +90,6 @@
 {% include 'footer.html' %}
 
 {% include 'theme_toggle.html' %}
-<script src="{{ url_for('static', filename='suggest.js', v='suggest2') }}"></script>
+<script src="{{ url_for('static', filename='suggest.js', v='suggest3') }}"></script>
 </body>
 </html>
