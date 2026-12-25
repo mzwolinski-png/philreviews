@@ -667,6 +667,17 @@ def _run_update():
         except Exception:
             log.exception("OpenEdition step failed")
 
+    # The European Legacy and Œconomia: only partly philosophy, so a model reads
+    # each title and keeps the books philosophers would want.
+    mixed_stats = None
+    if run_all and not args.dry_run:
+        try:
+            import mixed_outlets
+            mixed_stats = mixed_outlets.run()
+            log.info(f"European Legacy and Œconomia: {mixed_stats['new']} new, {len(mixed_stats['gated_out'])} passed over")
+        except Exception:
+            log.exception("European Legacy / Œconomia step failed")
+
     # La Vie des idées: shallow re-scan of the Philosophie rubric (newest first;
     # dedup skips what's already in the DB) for new philosophy recensions.
     laviedesidees_stats = None
@@ -1042,6 +1053,11 @@ def _run_update():
             detail_lines.append(f"Perlentaucher (German press): {perlentaucher_stats['notes_inserted']} new")
         if openedition_stats and openedition_stats.get("inserted"):
             detail_lines.append(f"OpenEdition Lectures (FR): {openedition_stats['inserted']} new")
+        if mixed_stats and (mixed_stats["new"] or mixed_stats["gated_out"] or mixed_stats["failed"]):
+            detail_lines.append(f"European Legacy and Œconomia: {mixed_stats['new']} new, "
+                                f"{len(mixed_stats['gated_out'])} passed over as not philosophy or not reviews")
+            detail_lines += [f"  {x}" for x in mixed_stats["gated_out"][:25]]
+            detail_lines += [f"  WARNING: could not read {name}" for name in mixed_stats["failed"]]
         if laviedesidees_stats and laviedesidees_stats.get("inserted"):
             detail_lines.append(f"La Vie des idées (FR): {laviedesidees_stats['inserted']} new")
         if booksandideas_stats and (booksandideas_stats.get("inserted") or booksandideas_stats.get("upgraded_to_english")):
