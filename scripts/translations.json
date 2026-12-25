@@ -9224,6 +9224,24 @@
    "basis": "probable",
    "evidence": "German National Library: “Die Lilie auf dem Feld und der Vogel unter dem Himmel : drei Reden, Gott betreff” translates “Lilien paa marken og fuglen himlen”; French National Library: “The lily of the field and the bird of the air : three godly discourses” translates “Lilien paa marken og fuglen under himlen”; French National Library: “The lily of the field and the bird of the air : three godly discourses” translates “Traduit du danois”; Library of Congress: “The lily of the field and the bird of the air : three godly discourses” translates “Lilien paa marken og fuglen under himlen.”; Same author, matching title; no library names the original",
    "decided": "2026-12-24"
+  },
+  {
+   "editions": [
+    {
+     "title": "The Currency of Politics: The Political Theory of Money from Aristotle to Keynes",
+     "author": "Eich",
+     "language": "en"
+    },
+    {
+     "title": "Die Währung der Politik. Eine politische Ideengeschichte des Geldes",
+     "author": "Eich",
+     "language": "de"
+    }
+   ],
+   "original": "The Currency of Politics (English)",
+   "basis": "probable",
+   "evidence": "Same author, matching title and subtitle; no library names the original",
+   "decided": "2026-12-24"
   }
  ],
  "separate": [
