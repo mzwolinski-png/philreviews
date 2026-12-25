@@ -1827,7 +1827,7 @@ def add_hold(review_id, note, suggest="", fix=None):
     import json
     if suggest not in ("", "fix", "keep", "reject"):
         raise ValueError(f"unknown suggestion {suggest!r}")
-    bad = set(fix or ()) - set(HOLD_FIX_COLUMNS)
+    bad = set(fix or ()) - {*HOLD_FIX_COLUMNS, "translation"}
     if bad:
         raise ValueError(f"not correctable from a hold: {sorted(bad)}")
     if suggest == "fix" and not fix:

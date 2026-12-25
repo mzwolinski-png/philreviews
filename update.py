@@ -843,6 +843,14 @@ def _run_update():
         except Exception:
             log.exception("Similar titles failed")
 
+        # Books probably listed already in another language: Matt decides.
+        try:
+            import find_translations
+            held, failed = find_translations.hold()
+            log.info(f"Translations: {held} put in the review app" + (f", {len(failed)} batches failed: {failed[0]}" if failed else ""))
+        except Exception:
+            log.exception("Translations failed")
+
         # What each new symposium contribution is itself called.
         try:
             import contribution_titles

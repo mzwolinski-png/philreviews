@@ -119,6 +119,9 @@ def _fix_lines(row, fix):
     for col in ("book_title", "publication_date", "entry_type", "symposium_group"):
         if col in fix:
             out.append((_LABELS[col], row[col] or "—", fix[col] or "—"))
+    if "translation" in fix:
+        out.append(("One page", "separate pages", " = ".join(
+            f"{e['title']} ({e['language']})" for e in fix["translation"]["editions"])))
     return [t for t in out if t[1] != t[2]]
 
 
@@ -133,7 +136,7 @@ def load_holds():
     items = []
     for r in rows:
         fix = json.loads(r["fix"]) if r["fix"] else {}
-        fix = {k: v for k, v in fix.items() if k in db.HOLD_FIX_COLUMNS}
+        fix = {k: v for k, v in fix.items() if k in db.HOLD_FIX_COLUMNS or k == "translation"}
         changes = _fix_lines(r, fix)
         suggest = r["suggest"] or ""
         if suggest == "fix" and not changes:
@@ -154,9 +157,24 @@ def load_holds():
     return items
 
 
+def _translation_ruling(conn, rid, join):
+    """Record a held translation pair in translations.json, whichever way it was decided."""
+    hold = conn.execute("SELECT fix FROM review_holds WHERE review_id = ? AND resolved = 0 "
+                        "ORDER BY id DESC", (rid,)).fetchone()
+    pair = (json.loads(hold["fix"]) if hold and hold["fix"] else {}).get("translation")
+    if pair:
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import find_translations
+        (find_translations.join if join else find_translations.keep_apart)(pair)
+
+
 def apply_decisions(accept, reject, flags, fixes=()):
     conn = db._connect()
     conn.row_factory = sqlite3.Row
+    for rid in fixes:
+        _translation_ruling(conn, rid, True)
+    for rid in accept:
+        _translation_ruling(conn, rid, False)
     for rid in fixes:
         hold = conn.execute("SELECT fix FROM review_holds WHERE review_id = ? AND resolved = 0 "
                             "ORDER BY id DESC", (rid,)).fetchone()
