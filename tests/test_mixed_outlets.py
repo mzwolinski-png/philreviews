@@ -48,6 +48,16 @@ class Reading(unittest.TestCase):
         item = self.read("On Inequality", {"review": True, "keep": True, "books": [{"title": "Another Book Entirely", "authors": []}]})
         self.assertEqual(item["verdict"], "not a review")
 
+    def test_a_reason_piece_is_judged_from_its_text(self):
+        text = "Opening words about liberty. " * 40 + "Anarchy, State, and Utopia, by Robert Nozick, Basic Books, 367 pages, $12.95 And so on. " + "More. " * 80
+        item = mo.reason_item({"link": "https://reason.com/1/", "date": "1975-02-01T00:00:00", "title": {"rendered": "Minimal &#038; Just"}, "content": {"rendered": f"<p>{text}</p>"}})
+        self.assertEqual((item["title"], item["date"]), ("Minimal & Just", "1975-02-01"))
+        self.assertIn("by Robert Nozick, Basic Books, 367 pages, $1", mo.shown(item))
+        self.assertLess(len(mo.shown(item)), 1100)
+        answer = {"review": True, "keep": True, "books": [{"title": "Anarchy, State, and Utopia", "authors": ["Robert Nozick"]}, {"title": "Liberty State Anarchy", "authors": []}]}
+        mo.read([item], client([{"item": 1, **answer}]))
+        self.assertEqual(item["books"], [("Anarchy, State, and Utopia", ["Robert Nozick"])])
+
     def test_a_failure_leaves_the_item_for_next_week(self):
         broken = types.SimpleNamespace(messages=types.SimpleNamespace(create=mock.Mock(side_effect=RuntimeError("down"))))
         item, = mo.read([mo.crossref_item(work("On Inequality"), mo.LEGACY)], broken)
@@ -94,7 +104,7 @@ class Weekly(unittest.TestCase):
         answers = client([{"item": 1, "review": True, "keep": True, "books": [{"title": "On Inequality"}], "reason": ""},
                           {"item": 2, "review": True, "keep": False, "books": [{"title": "Belarus: The Last Dictatorship"}], "reason": "politics"}])
         items = lambda source, since: [mo.crossref_item(w, source) for w in (a, b)] if source == mo.LEGACY else []
-        with mock.patch.object(mo, "crossref", items):
+        with mock.patch.object(mo, "crossref", items), mock.patch.object(mo, "reason", lambda since: []):
             first, second = mo.run(client=answers), mo.run(client=answers)
         self.assertEqual((first["new"], len(first["gated_out"]), second["new"], len(second["gated_out"])), (1, 1, 0, 0))
         with db._connect() as conn:

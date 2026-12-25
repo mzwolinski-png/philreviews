@@ -30,7 +30,7 @@ TIER1_SOURCES = frozenset([
     # Popular commentary magazines
     "Quillette",
     "Jacobin",
-    "Reason",
+    # Reason left this list on 2026-12-25: mixed_outlets.py reads each piece instead.
     "Law & Liberty",
     "Public Discourse",
     "The Unpopulist",

@@ -1,7 +1,7 @@
-"""Two journals whose reviews are only partly philosophy: The European Legacy
-and Œconomia.
+"""Outlets whose reviews are only partly philosophy: The European Legacy,
+Œconomia and Reason.
 
-crossref() returns plain items; read() has the model name the book and say
+crossref() and reason() return plain items; read() has the model name the book and say
 whether philosophers would care about it, and nothing it names is accepted
 unless the item itself says so. The European Legacy publishes bare book titles,
 so its authors come from our own index or Open Library.
@@ -22,7 +22,7 @@ import db
 log = logging.getLogger(__name__)
 MODEL = "claude-sonnet-5-5"
 HEADERS = {"User-Agent": "PhilReviews/2.0 (+https://philreviews.org)"}
-LEGACY, OECONOMIA = "The European Legacy: Toward New Paradigms", "Œconomia"
+LEGACY, OECONOMIA, REASON = "The European Legacy: Toward New Paradigms", "Œconomia", "Reason"
 ISSN = {LEGACY: "1084-8770", OECONOMIA: "2269-8450"}
 
 PROMPT = """You screen items from {source} for PhilReviews, an index of reviews of books of interest to academic philosophers. {about}
@@ -41,6 +41,7 @@ Reply with ONLY a JSON array, one object per item, in order: [{{"item": 1, "revi
 Items:
 """
 ABOUT = {
+    REASON: "It is a libertarian magazine of politics and culture. Each item gives the opening and closing words of an article and the places where it cites a book. Count it as a review only if it discusses a book at some length; columns of brief notices, round-ups of recommendations, excerpts, interviews and news stories are not reviews. Give only the books under review, not others mentioned, and when several are reviewed together list only those that would pass KEEP on their own. KEEP libertarian, liberal, conservative and socialist political thought, legal theory, economic thought and method, ethics, science and society as ideas, and studies of thinkers (Hayek, Rand, Friedman, Mises, Rothbard and the like). DROP policy, politics, politicians, crime, drugs policy, business, technology news, music, film, television, sport and food.",
     LEGACY: "It covers European history, literature, art, politics and thought. Each item is a bare title; a book review carries the title of the book, sometimes with its editors.",
     OECONOMIA: "It covers the history, methodology and philosophy of economics. A review is titled 'Author, Book title'. KEEP the philosophy and method of economics, rationality and choice, value, welfare, justice, markets and morals, liberalism and its critics, and studies of economists who are also read as philosophers or social theorists (Smith, Hume, Mill, Marx, Keynes, Hayek, Sen, Polanyi and the like). DROP macroeconomics, money and banking, histories of the profession, of schools, institutions or techniques, and studies of other economists.",
 }
@@ -108,6 +109,43 @@ def crossref(source, since=None):
         time.sleep(1)
 
 
+BOOKS = 101504   # Reason's "Book Reviews" category
+_CITED = re.compile(r"\b(?:pages|pp\.?),? (?:\(?paper\)?,? )?[$£]\d", re.I)
+
+
+def reason_item(post):
+    text = plain(post["content"]["rendered"])
+    return {"source": REASON, "text": text, "title": plain(post["title"]["rendered"]), "link": post["link"], "doi": "",
+            "date": post["date"][:10], "reviewer": ("", ""), "access": "Open"}
+
+
+def reason(since=None, **query):
+    """Pieces filed as book reviews, or matching another query of the site's index."""
+    out = []
+    for page in range(1, 60):
+        params = {"per_page": 50, "page": page, "_fields": "link,date,title,content", **(query or {"categories": BOOKS})}
+        if since:
+            params["after"] = f"{since}T00:00:00"
+        r = _get("https://reason.com/wp-json/wp/v2/posts", params)
+        if r.status_code == 400:   # past the last page
+            break
+        r.raise_for_status()
+        out += r.json()
+        if len(r.json()) < 50:
+            break
+        time.sleep(1.5)
+    return [reason_item(p) for p in out]
+
+
+def reason_author(link):
+    """The byline, which only the page itself carries."""
+    time.sleep(1)
+    r = _get(link, {})
+    names = [plain(n) for n in re.findall(r'<meta name="author" content="([^"]+)"', r.text)] if r.ok else []
+    names = [n for m in names for n in re.split(r",? and |, ", m) if n and "Reason" not in n and "Staff" not in n]
+    return authors(names)
+
+
 # --- reading ----------------------------------------------------------------
 def _said(name, text):
     """Does the item itself carry these words?"""
@@ -139,9 +177,18 @@ def authors(names):
     return ", ".join(names[:-1]) + f" and {first}", last
 
 
+def shown(item):
+    """What the model sees of an item."""
+    t = item["text"]
+    if item["source"] != REASON:
+        return t
+    cited = [t[max(0, m.start() - 170):m.end() + 6] for m in _CITED.finditer(t)][:4]
+    return "\n   ".join([f"Title: {item['title']}", f"Opening: {t[:480]}", *(f"Cites: {c}" for c in cited), f"Closing: {t[-160:]}"])
+
+
 def _ask(client, batch):
     source = batch[0]["source"]
-    text = "".join(f"\n{n}. {i['text']}" for n, i in enumerate(batch, 1))
+    text = "".join(f"\n{n}. {shown(i)}" for n, i in enumerate(batch, 1))
     for _ in range(2):
         reply = client.messages.create(model=MODEL, max_tokens=8000, messages=[
             {"role": "user", "content": PROMPT.format(source=source, about=ABOUT[source]) + text}])
@@ -176,7 +223,7 @@ def read(items, client=None, workers=4):
             whole = f"{item['title']} {item['text']}"
             for b in v.get("books") or []:
                 title = plain(b.get("title"))
-                if title and _said(title, whole):
+                if title and _said(title, whole) and (item["source"] != REASON or db.book_words(re.split(r"[:?]", title)[0]) in db.book_words(whole)):
                     item["books"].append((title, [plain(a) for a in b.get("authors") or [] if _said(a, whole)]))
             item["verdict"] = ("not a review" if not v.get("review") or not item["books"] else "keep" if v.get("keep") else "drop")
     with ThreadPoolExecutor(workers) as pool:
@@ -254,15 +301,17 @@ def run(days=60, dry_run=False, client=None):
     """The weekly check. A window much wider than a week, because pages arrive late and a failed item is simply tried again."""
     since, stats = (date.today() - timedelta(days=days)).isoformat(), {"new": 0, "added_reviews": [], "gated_out": [], "failed": []}
     items = []
-    for name in ISSN:
+    for name in (*ISSN, REASON):
         try:
-            items += new(crossref(name, since))
+            items += new(reason(since) if name == REASON else crossref(name, since))
         except (requests.RequestException, ValueError, KeyError) as e:
             log.error(f"{name}: {type(e).__name__}: {str(e)[:120]}")
             stats["failed"].append(name)
     read(items, client) if items else None
     with closing(db._connect()) as conn:
         for item in items:
+            if item["source"] == REASON and item["verdict"] == "keep":
+                item["reviewer"] = reason_author(item["link"])
             if item["verdict"] in ("drop", "not a review"):
                 stats["gated_out"].append(f"{item['source']}: {item['title'][:60]} ({item['reason'] or item['verdict']})")
                 if not dry_run:
