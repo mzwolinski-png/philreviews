@@ -875,6 +875,13 @@ def _run_update():
             errors.append("Tier 1 filter failed, publication blocked")
             log.exception("Tier 1 filter failed")
 
+        # Future issues whose pages do not exist yet wait outside the site.
+        try:
+            import not_yet_online
+            log.info("Not yet online: %d back, %d set aside" % not_yet_online.sweep())
+        except Exception:
+            log.exception("Not-yet-online check failed")
+
         # Source health: a scraper that finds nothing reports success, so a
         # broken detection rule is invisible. Classify sources once, then alarm
         # only on ones that are supposed to be live (audit 2026-09-21).

@@ -31,13 +31,21 @@ class Finding(unittest.TestCase):
 
     def test_a_record_of_the_original_confirms(self):
         s = {"books": [book(EN, "en"), book(DE, "de")]}
-        with patch.object(ft, "catalogue", lambda name, t, last: [("Der Score wie wir aufhören", "The score")] if t == DE else []):
+        with patch.object(ft, "catalogue", lambda name, t, last: [("Der Score : wie wir aufhören", "The score")] if t == DE else []):
             self.assertTrue(ft.evidence(s)["confirmed"])
 
     def test_a_record_of_another_original_does_not(self):
         s = {"books": [book("The End of History and the Last Man", "en", last="Fukuyama"), book("Der letzte Mensch", "de", last="Fukuyama")]}
         with patch.object(ft, "catalogue", lambda name, t, last: [("Der letzte Mensch", "In the realm of the last man")] if t.startswith("Der") else []):
             self.assertFalse(ft.evidence(s)["confirmed"])
+
+    def test_a_title_inside_another_books_title_does_not_confirm(self):
+        self.assertFalse(ft.names("The robbery of nature : capitalism and the ecological rift", "The Ecological Rift: Capitalism's War on the Earth"))
+        self.assertFalse(ft.names("Edvard Munch - Kunst und Leben", "Kunst"))
+        self.assertFalse(ft.names("Denkerin der Stunde : über Hannah Arendt", "Hannah Arendt. La politica tra crisi e rivoluzione"))
+        self.assertTrue(ft.names("Moral", "Moral. Die Erfindung von Gut und Böse"))
+        self.assertTrue(ft.names("Translation of Die Grenzen der naturwissenschaftlichen Begriffsbildung.", "Die Grenzen der naturwissenschaftlichen Begriffsbildung"))
+        self.assertTrue(ft.names("How fascism works: the politics of us and them", "How Fascism Works"))
 
     def test_two_translations_of_one_original(self):
         s = {"books": [book("La sociedad del cansancio", "es", last="Han"), book("The Burnout Society", "en", last="Han")]}
@@ -54,7 +62,7 @@ class Finding(unittest.TestCase):
             down = {}
             for _ in range(10):
                 self.assertFalse(ft.evidence({"books": [book(EN, "en"), book(DE, "de")]}, down)["confirmed"])
-        self.assertLessEqual(len(calls), 12)
+        self.assertLessEqual(len(calls), 6 * len(ft.CATALOGUES))
 
 
 class Deciding(unittest.TestCase):

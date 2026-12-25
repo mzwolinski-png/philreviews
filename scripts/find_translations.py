@@ -156,7 +156,10 @@ def undecided(sets):
 CATALOGUES = {
     "German National Library": ("https://services.dnb.de/sru/dnb", "1.1", "MARC21-xml", 'tit all "%s" and per="%s"', 4),
     "French National Library": ("https://catalogue.bnf.fr/api/SRU", "1.2", "unimarcxchange", 'bib.title all "%s" and bib.author all "%s"', 1),
+    "Library of Congress": ("http://lx2.loc.gov:210/lcdb", "1.1", "marcxml", 'bath.title="%s" and bath.author="%s"', 3),
 }
+_NOTE = re.compile(r"\b(orig|trad[.u]|transl|übers|einheitssacht)", re.I)
+_REWORKED = re.compile("revis|expanded|enlarged|abridge|überarb|erweitert|gekürzt|remani|augment|adapt", re.I)
 _tidy = lambda s: re.sub("[\x80-\x9f]", "", s or "").strip()
 
 
@@ -177,13 +180,13 @@ def catalogue(name, title, last):
     for record in ET.fromstring(r.content).iter():
         fields = [(f.get("tag"), {s.get("code"): _tidy(s.text) for s in f}) for f in record
                   if f.tag.split("}")[-1] == "datafield"] if record.tag.split("}")[-1] == "record" else []
-        get = lambda tag, *codes: [" ".join(s.get(c, "") for c in codes).strip() for t, s in fields if t == tag]
+        get = lambda tag, *codes: [" : ".join(filter(None, (s.get(c, "").strip(" :/") for c in codes))) for t, s in fields if t == tag]
         if schema == "unimarcxchange":
             held, orig = get("200", "a", "e"), get("454", "t") + get("500", "a")
-            orig += [n for n in get("300", "a") + get("304", "a") if re.search("orig|trad", n, re.I)]
+            orig += [n for n in get("300", "a") + get("304", "a") if _NOTE.search(n)]
         else:
             held, orig = get("245", "a", "b"), get("240", "a") + get("765", "t")
-            orig += [n for n in get("500", "a") + get("246", "i", "a") if re.search("orig|transl|übers|einheitssacht", n, re.I)]
+            orig += [n for n in get("500", "a") + get("246", "i", "a") if _NOTE.search(n)]
         out += [(held[0], o) for o in orig if held and o]
     return out
 
@@ -194,15 +197,23 @@ def _main(title):
 
 
 def names(original, title):
-    """Does a catalogue's note of the original name this title?"""
-    want, got = _main(title), set(db.book_words(original).split())
-    return bool(want) and len(want & got) >= max(1, round(len(want) * .75)) and (len(want) > 1 or len(got) <= 8)
+    """Does a catalogue's title or note name this title? A match in its subtitle alone is another book."""
+    want, whole = _main(title), set(db.book_words(original).split())
+    if not want:
+        return False
+    enough = lambda got: len(want & got) >= max(1, round(len(want) * .75))
+    if _NOTE.search(original):
+        return enough(whole) and (len(want) > 1 or len(whole) <= 8)
+    proper = _main(original)
+    if len(want) == 1:
+        return proper == want
+    return enough(proper) or (enough(whole) and bool(proper) and proper <= set(db.book_words(title).split()))
 
 
 def evidence(s, down=None):
     """Look every edition up; sets s['evidence'] and s['confirmed']."""
     down = {} if down is None else down
-    s["evidence"], originals = [], {}
+    s["evidence"], s["reworked"], originals = [], [], {}
     for n, b in enumerate(s["books"]):
         for name in CATALOGUES:
             if down.get(name, 0) >= 5:
@@ -222,6 +233,8 @@ def evidence(s, down=None):
                     line = f"{name}: “{held[:80]}” translates “{orig[:90]}”"
                     if line not in s["evidence"]:
                         s["evidence"].append(line)
+                    if _NOTE.search(orig) and _REWORKED.search(orig) and orig[:200] not in s["reworked"]:
+                        s["reworked"].append(orig[:200])
     # Joined by the libraries: one names the other's title, or both name one original.
     near = {n: {n} for n in range(len(s["books"]))}
     for n, origs in originals.items():
