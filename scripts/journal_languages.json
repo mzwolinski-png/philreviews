@@ -1,4 +1,5 @@
 {
+"ACDE Portal Empresa": "es",
 "Acta Philosophica: Pontificia Universita della Santa Croce": [
 "it",
 "es",
@@ -153,6 +154,7 @@
 "Cuestiones de Filosofía": "es",
 "Daimon": "es",
 "Das Argument: Zeitschrift für Philosophie und Sozialwissenschaften": "de",
+"De Nederlandse Boekengids": "nl",
 "Der Begriff des Staates/The Concept of the State": "de",
 "Derechos y Libertades: Revista de Filosofía del Derecho y derechos humanos": "es",
 "Deutsche Vierteljahrsschrift für Literaturwissenschaft und Geistesgeschichte": "de",
@@ -203,6 +205,7 @@
 "Eidos: Revista de Filosofía de la Universidad del Norte": "es",
 "Eikasía Revista de Filosofía": "es",
 "El Basilisco: Revista de Filosofía, Ciencias Humanas, Teoria de la Ciencia y de la Cultura": "es",
+"El Cato": "es",
 "Elenchos: Rivista di Studi sul Pensiero Antico": "it",
 "En-claves del pensamiento": "es",
 "Encyclopaideia: Journal of Phenomenology & Education / Rivista di Fenomenologia Pedagogia Formazione": "it",
@@ -292,6 +295,7 @@
 ],
 "Griot: Revista de Filosofia": "pt",
 "HASER: Revista Internacional de Filosofia Aplicada": "es",
+"Handelsblatt": "de",
 "Heidegger Studies": [
 "de",
 "en",
@@ -396,6 +400,7 @@
 "en"
 ],
 "Les Études Philosophiques": "fr",
+"Liberaleren": "no",
 "Lo Sguardo: Rivista di Filosofia": "it",
 "Logical Analysis and History of Philosophy / Philosophiegeschichte und Logische Analyse": [
 "de",
@@ -523,6 +528,7 @@
 "Princípios: Revista de Filosofia": "pt",
 "Pro-Fil: An Internet Journal of Philosophy": "cs",
 "Problemos: Mokslo darbai (Problems: Research Papers)": "lt",
+"Procesos de Mercado: Revista Europea de Economía Política": "es",
 "Prolegomena: Casopis za filozofiju": "hr",
 "Prometeus: Filosofia em Revista": "pt",
 "Protosoziologie": [
@@ -542,6 +548,7 @@
 "Rechtsfilosofie & Rechtstheorie": "nl",
 "Reflexe: Filosofický Casopis": "cs",
 "Res Publica: Revista de Historia de las Ideas Políticas": "es",
+"Respons": "sv",
 "Revista Agustiniana": "es",
 "Revista Archai: Revista de Estudos Sobre as Origens do Pensamento Ocidental": [
 "pt",
@@ -657,6 +664,7 @@
 "fr"
 ],
 "SineFilozofi": "tr",
+"Smedjan": "sv",
 "Storia del Pensiero Economico": "it",
 "Storia del Pensiero Politico": "it",
 "Stromata": "es",
@@ -780,9 +788,8 @@
 "Éthique et économique": "fr",
 "Études": "fr",
 "Özne Felsefe Bilim Yazilari": "tr",
-"ACDE Portal Empresa": "es",
-"Liberaleren": "no",
-"El Cato": "es",
-"Procesos de Mercado: Revista Europea de Economía Política": "es",
-"Respons": "sv"
+"Œconomia": [
+"en",
+"fr"
+]
 }
