@@ -6,6 +6,7 @@ Single module for all database operations — replaces Airtable.
 from contextlib import closing
 from pathlib import Path
 import hashlib
+import json
 import re
 import sqlite3
 import threading
@@ -260,6 +261,14 @@ CREATE TABLE IF NOT EXISTS confirmations (
 CREATE INDEX IF NOT EXISTS confirmation_retry ON confirmations(retry_at);
 CREATE TABLE IF NOT EXISTS confirmation_attempts (
     attempted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- Corrections and missing reviews sent in by readers. The laptop collects them
+-- (scripts/submissions.py); nothing here is ever shown on the site.
+CREATE TABLE IF NOT EXISTS submissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL, review_id INTEGER, book_slug TEXT,
+    content TEXT NOT NULL, email TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, collected_at TEXT
 );
 CREATE TRIGGER IF NOT EXISTS cancel_subscription_change AFTER DELETE ON subscribers
 BEGIN DELETE FROM confirmations WHERE kind='subscriber' AND target=old.id; END;
@@ -1424,6 +1433,35 @@ def get_verified_follows() -> list[dict]:
         conn.close()
 
 
+def add_submission(kind, content, review_id=None, book_slug="", email="", cap=200):
+    """Keep a reader's correction or missing review for the laptop. False once
+    ``cap`` have arrived in a day: a flood must not fill the volume."""
+    with closing(_sub_connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM submissions WHERE collected_at < datetime('now', '-30 days')")
+        if conn.execute("SELECT count(*) FROM submissions WHERE created_at > datetime('now', '-1 day')").fetchone()[0] >= cap:
+            return False
+        conn.execute("INSERT INTO submissions (kind, review_id, book_slug, content, email) VALUES (?, ?, ?, ?, ?)",
+                     (kind, review_id, book_slug, json.dumps(content, ensure_ascii=False), email))
+    return True
+
+
+def find_listed(doi, link):
+    """The entry we already hold for a DOI or link, or None."""
+    # One question at a time: joined with OR, SQLite reads the whole table.
+    for column, value in (("doi", doi), ("review_link", link)):
+        row = value and _get_read_conn().execute(
+            f"SELECT id, book_title, book_key FROM reviews WHERE {column} = ? AND {column} <> '' LIMIT 1", (value,)).fetchone()
+        if row:
+            return row
+    return None
+
+
+def book_slug_of(key):
+    row = _get_read_conn().execute("SELECT slug FROM books WHERE book_key = ?", (key,)).fetchone()
+    return row[0] if row else ""
+
+
 def get_book_redirect(slug: str):
     """The slug a merged-away book now lives at, or None."""
     try:
@@ -1759,7 +1797,6 @@ DIGEST_HOUR = 8  # the digest LaunchAgent fires Mondays at 08:00
 
 
 def _question_row(r):
-    import json
     if not r:
         return None
     return {"id": r[0], "question": r[1], "choices": json.loads(r[2]),
@@ -1824,7 +1861,6 @@ HOLD_FIX_COLUMNS = ("book_title", "book_author_first_name", "book_author_last_na
 def add_hold(review_id, note, suggest="", fix=None):
     """Queue a row for the review app. ``suggest`` is the action preselected
     there ('fix', 'keep', 'reject' or '' for none); ``fix`` the proposed values."""
-    import json
     if suggest not in ("", "fix", "keep", "reject"):
         raise ValueError(f"unknown suggestion {suggest!r}")
     bad = set(fix or ()) - {*HOLD_FIX_COLUMNS, "translation"}
@@ -1849,7 +1885,6 @@ def pending_questions():
 
 
 def add_question(question, choices, answer, explanation=""):
-    import json
     if len(choices) != 4 or not 0 <= answer < 4:
         raise ValueError("a question needs four choices and an answer index 0-3")
     with closing(_connect()) as conn, conn:

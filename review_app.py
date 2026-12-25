@@ -25,6 +25,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 
 from flask import Flask, request, jsonify, abort
 
@@ -291,10 +292,12 @@ footer{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px sol
 .why{margin-top:9px;padding:9px 11px;background:#f1f4f8;border-radius:7px;font-size:14px;white-space:pre-line}
 .chg{margin-top:8px;font-size:14px;border-collapse:collapse}.chg td{padding:2px 10px 2px 0;vertical-align:top}
 .chg .lab{color:#6b7480}.chg .was{color:var(--rej);text-decoration:line-through}.chg .now{color:var(--keep);font-weight:600}
+.boxes{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin-top:9px}.bx{font-size:12px;color:#6b7480}.bx input{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:14px inherit;color:#1b1f24}
 .tg.x.on{background:var(--keep);color:#fff;border-color:var(--keep)}.tg.sug{box-shadow:0 0 0 2px #c9d6e6}
 </style></head><body>
 <header><h1>Weekly review</h1>
 <p>{{N}} entries awaiting review. Default is <b>Keep</b>. <b>Flag</b> keeps it live and saves a note for Claude; <b>Reject</b> deletes it. Suspect entries (auto-detected) are highlighted and listed first.{{HELD}}</p></header>
+<div id="news" class="wrap why" style="display:none"></div>
 <div id="app" class="wrap">{{BODY}}</div>
 <div id="done"><h2>✓ Submitted</h2><p id="dmsg"></p><p>Decisions applied and syncing to production. You can close this tab.</p></div>
 <footer id="ft"><span id="tally"></span><button id="go" onclick="submit()">Submit decisions</button></footer>
@@ -316,6 +319,13 @@ function render(id){const c=document.querySelector('[data-id="'+id+'"]');const v
 function tally(){const ids=Object.keys(dec);const r=ids.filter(i=>dec[i]==='reject').length,f=ids.filter(i=>dec[i]==='flag').length,x=ids.filter(i=>dec[i]==='fix').length;
  const u=[...document.querySelectorAll('[data-hold]')].filter(c=>!dec[c.dataset.id]).length;
  document.getElementById('tally').innerHTML='<span class="k">'+(ids.length-r-f-x)+' keep</span>'+(x?' · <span class="k">'+x+' fix</span>':'')+' · <span class="f">'+f+' flag</span> · <span class="r">'+r+' reject</span>'+(u?' · '+u+' undecided (stay in the list)':'');}
+const sdec={};
+function sset(id,b){const c=b.closest('.card');const v=b.dataset.v;sdec[id]=(sdec[id]===v?undefined:v);
+ c.querySelectorAll('.tg').forEach(t=>t.classList.toggle('on',t.dataset.v===sdec[id]));
+ c.classList.toggle('fix',sdec[id]==='apply');c.classList.toggle('flag',sdec[id]==='flag');c.classList.toggle('reject',sdec[id]==='decline');}
+fetch('/collect',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.json()).then(j=>{const n=document.getElementById('news');
+ if(j.new){n.innerHTML=j.new+' new from readers. <a href="/">Reload to see '+(j.new>1?'them':'it')+'</a> (this clears choices you have not submitted).';n.style.display='block';}
+ else if(j.error){n.textContent='Could not check for new reader suggestions.';n.style.display='block';}}).catch(()=>{});
 async function submit(){document.getElementById('go').disabled=true;
  const accept=[],reject=[],flags=[],fixes=[];
  Object.keys(dec).forEach(i=>{const id=Number(i);
@@ -323,7 +333,7 @@ async function submit(){document.getElementById('go').disabled=true;
   else if(dec[i]==='fix')fixes.push(id);
   else if(dec[i]==='flag')flags.push({id:id,note:notes[i]||''});
   else accept.push(id);});
- const res=await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accept,reject,flags,fixes,questions:Object.keys(qdec).filter(i=>qdec[i]).map(i=>({id:Number(i),decision:qdec[i],note:qnotes[i]||''}))})});
+ const res=await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accept,reject,flags,fixes,submissions:Object.keys(sdec).filter(i=>sdec[i]).map(i=>{const c=document.querySelector('[data-sub="'+i+'"]');return {id:Number(i),decision:sdec[i],note:c.querySelector('.note').value,boxes:Object.fromEntries([...c.querySelectorAll('[data-box]')].map(b=>[b.dataset.box,b.value]))};}),questions:Object.keys(qdec).filter(i=>qdec[i]).map(i=>({id:Number(i),decision:qdec[i],note:qnotes[i]||''}))})});
  const j=await res.json();
  document.getElementById('app').style.display='none';document.getElementById('ft').style.display='none';
  document.getElementById('dmsg').textContent=j.message;document.getElementById('done').style.display='block';}
@@ -391,10 +401,75 @@ def render_holds(holds):
     return "\n".join(out)
 
 
-def render_body(items, qs=(), holds=()):
-    head = render_questions(qs) + render_holds(holds)
+_BOX_LABELS = {"book_title": "Title", "book_author_first_name": "Author, first name", "book_author_last_name": "Author, last name",
+               "reviewer_first_name": "Reviewer, first name", "reviewer_last_name": "Reviewer, last name",
+               "publication_source": "Journal", "publication_date": "Date", "review_link": "Link", "doi": "DOI",
+               "access_type": "Access (Open or Restricted)", "language_this": "Language of this entry", "language_other": "Language of the other"}
+
+
+def render_submissions(cards):
+    """What readers sent in. Nothing is preselected: an untouched card stays."""
+    if not cards:
+        return ""
+    e = lambda x: html.escape(str(x or ""))
+    out = ['<div class="sec">Sent in by readers</div>']
+    for c in cards:
+        i = c["id"]
+        now = "".join(f'<tr><td class="lab">{e(k)}</td><td>{_linked(str(v or "—"))}</td></tr>' for k, v in c["now"])
+        boxes = "".join(f'<label class="bx">{_BOX_LABELS[k]}<input data-box="{k}" value="{e(v)}"></label>' for k, v in c["boxes"])
+        page = f' · <a class="lk" href="https://philreviews.org{e(c["page"])}" target="_blank" rel="noopener">page ↗</a>' if c["page"].startswith("/") else ""
+        said = "".join(f'<div class="why">{label}{_linked(c[k])}</div>' for k, label in (("problem", ""), ("comment", "They say: "), ("source", "Source: ")) if c[k])
+        out.append(f'''<div class="card held" data-sub="{i}"><div class="row"><div class="meta">
+<div class="title">{e(c['kind'])}</div><div class="sub">{e(c['created'])}{" · from " + e(c['email']) if c['email'] else ""}{page}</div></div>
+<div class="btns">{f'<button class="tg x" data-v="apply" onclick="sset({i},this)">Apply</button>' if c['can_apply'] else ""}
+<button class="tg f" data-v="flag" onclick="sset({i},this)">Flag for Claude</button>
+<button class="tg r" data-v="decline" onclick="sset({i},this)">Decline</button></div></div>
+<table class="chg">{now}</table>{said}<div class="boxes">{boxes}</div>
+<textarea class="note" placeholder="Note for Claude…"></textarea></div>''')
+    return "\n".join(out)
+
+
+def settle_submissions(decisions):
+    """Returns (counts by decision, [what could not be applied])."""
+    if not decisions:
+        return {}, []
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import submissions
+    done, problems = {}, []
+    waiting = {s["id"]: s for s in submissions.waiting()}
+    for d in decisions:
+        s, what, note = waiting.get(int(d["id"])), d.get("decision"), (d.get("note") or "").strip()
+        if not s or what not in ("apply", "flag", "decline"):
+            continue
+        if what == "apply" and s["kind"] == "not_review" and s["review_id"]:
+            apply_decisions([], [{"id": s["review_id"], "note": "sent in by a reader"}], [])
+        elif what == "apply":
+            conn = db._connect()
+            conn.row_factory = sqlite3.Row
+            try:
+                submissions.apply(s["id"], d.get("boxes") or {}, conn)
+                conn.commit()
+            except (submissions.NotApplied, sqlite3.IntegrityError) as exc:
+                conn.rollback()
+                problems.append(f"#{s['id']}: {exc}")
+                continue
+            finally:
+                conn.close()
+        elif what == "flag":
+            conn = db._connect()
+            with conn:
+                conn.execute("INSERT INTO review_flags (review_id, note) VALUES (?, ?)",
+                             (s["review_id"], submissions.as_text(s) + (f" | Matt: {note}" if note else "")))
+            conn.close()
+        submissions.settle(s["id"], what, note)
+        done[what] = done.get(what, 0) + 1
+    return done, problems
+
+
+def render_body(items, qs=(), holds=(), subs=()):
+    head = render_submissions(subs) + render_questions(qs) + render_holds(holds)
     if not items:
-        return head + ('' if holds else '<div class="empty"><h2>✓ All caught up</h2><p>Nothing awaiting review.</p></div>')
+        return head + ('' if holds or subs else '<div class="empty"><h2>✓ All caught up</h2><p>Nothing awaiting review.</p></div>')
     out = [head, '<div class="toolbar"><button onclick="all(\'keep\')">Keep all</button>'
            '<button onclick="all(\'reject\')">Reject all</button></div>']
     last = None
@@ -430,7 +505,39 @@ def index():
     note = (f" <b>{len(holds)} more</b> are rows Claude left for you: each shows the question and any suggested "
             "action is preselected (click it again to leave the row undecided)." if holds else "")
     return (PAGE.replace("{{N}}", str(len(items))).replace("{{HELD}}", note)
-            .replace("{{BODY}}", render_body(items, db.pending_questions(), holds)))
+            .replace("{{BODY}}", render_body(items, db.pending_questions(), holds, load_submissions())))
+
+
+def load_submissions():
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import submissions
+    return [submissions.card(s) for s in submissions.waiting()]
+
+
+_collecting = threading.Lock()
+_collected_at = 0.0
+
+
+@app.route("/collect", methods=["POST"])
+def collect():
+    """Fetch what readers have sent since the last look, at most every ten minutes."""
+    global _collected_at
+    _local_only()
+    if not _collecting.acquire(blocking=False):
+        return jsonify(new=0)
+    try:
+        if time.monotonic() - _collected_at < 600 and _collected_at:
+            return jsonify(new=0)
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import submissions
+        new = submissions.collect()
+        _collected_at = time.monotonic()
+        return jsonify(new=new)
+    except Exception as exc:
+        app.logger.error("Could not collect submissions (%s)", type(exc).__name__)
+        return jsonify(new=0, error=True)
+    finally:
+        _collecting.release()
 
 
 _ALLOWED_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
@@ -461,6 +568,7 @@ def submit():
     flags = [{"id": int(f["id"]), "note": f.get("note", "")} for f in data.get("flags", [])]
     fixes = [int(i) for i in data.get("fixes", [])]
     apply_decisions(accept, reject, flags, fixes)
+    done, problems = settle_submissions(data.get("submissions", []))
     qmsg = []
     for qd in data.get("questions", []):
         if qd.get("decision") in ("approve", "reject"):
@@ -468,6 +576,11 @@ def submit():
             qmsg.append(qd["decision"] + "d")
     threading.Thread(target=background_sync, daemon=True).start()
     extra = f" Question of the Week: {', '.join(qmsg)}." if qmsg else ""
+    if done:
+        extra += " Reader suggestions: " + ", ".join(f"{n} {w}" for w, n in (
+            (w, done.get(k, 0)) for k, w in (("apply", "applied"), ("flag", "flagged"), ("decline", "declined"))) if n) + "."
+    if problems:
+        extra += " Not applied, still in the list: " + "; ".join(problems) + "."
     fixed = f"{len(fixes)} corrected, " if fixes else ""
     return jsonify({"message": f"{fixed}{len(accept)} kept, {len(flags)} flagged, {len(reject)} rejected.{extra}"})
 

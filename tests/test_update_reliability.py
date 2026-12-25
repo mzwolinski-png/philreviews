@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(1, os.path.join(sys.path[0], "scripts"))
 import crossref_scraper
 import db
 import update
@@ -27,6 +28,7 @@ class Checkpoints(unittest.TestCase):
         self.sync = stack.enter_context(mock.patch.object(update, "sync_to_fly", return_value=True))
         self.get = stack.enter_context(mock.patch("requests.get"))
         stack.enter_context(mock.patch.object(update, "_get_subscriber_count", return_value=0))
+        stack.enter_context(mock.patch("submissions.collect", return_value=0))
         stack.enter_context(mock.patch("generate_weekly_report.generate_report"))
         stack.enter_context(mock.patch("integrity_check.flag_suspect_recent",
                                        return_value={"suspects": []}))

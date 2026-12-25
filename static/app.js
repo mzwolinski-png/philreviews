@@ -829,7 +829,12 @@
     // Empty state
     if (els.resultsMessage) {
       if (total === 0) {
-        els.resultsMessage.textContent = "No reviews match your search. Try broadening your filters or clearing them.";
+        els.resultsMessage.textContent = "No reviews match your search. Try broadening your filters or clearing them. If you know of a review we don’t list, ";
+        const add = document.createElement("a");
+        add.href = "/add-review";
+        add.rel = "nofollow";
+        add.textContent = "add it";
+        els.resultsMessage.append(add, ".");
         els.resultsMessage.hidden = false;
       } else {
         els.resultsMessage.hidden = true;

@@ -1172,6 +1172,15 @@ def _run_update():
                     health_lines.append(f"  {sc['source']} (searched as \"{sc['crossref_name']}\")")
             if coverage_lines:
                 health_lines += ["", *coverage_lines]
+            try:
+                import submissions
+                submissions.collect()
+                sent_in = len(submissions.waiting())
+                if sent_in:
+                    health_lines += ["", f"SENT IN BY READERS: {sent_in} waiting in the review app"]
+            except Exception:
+                log.exception("Reader suggestions could not be collected")
+                health_lines += ["", "Reader suggestions could not be collected this week (see the log)"]
             if undecided_sources:
                 health_lines.append("")
                 health_lines.append(

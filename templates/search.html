@@ -21,7 +21,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='editions1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='suggest1') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </head>
 <body>
@@ -60,7 +60,7 @@
         </table>
     </div>
     {% else %}
-    <p class="page-cta">No reviews match that search. Try a book title, an author&rsquo;s surname, or a reviewer.</p>
+    <p class="page-cta">No reviews match that search. Try a book title, an author&rsquo;s surname, or a reviewer. If you know of a review we don&rsquo;t list, <a href="/add-review" rel="nofollow">add it</a>.</p>
     {% endif %}
 
     {% if total_pages > 1 %}

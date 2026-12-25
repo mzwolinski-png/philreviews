@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    {% include 'theme_start.html' %}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    {% set heading = "Add a missing review" if form == "review" else "Suggest a correction" %}
+    <title>{{ heading }} | PhilReviews</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='suggest1') }}">
+    <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+
+{% include 'masthead.html' %}
+
+{% macro box(name, label, value="", hint="", type="text", prefilled=false, id="") %}
+<div class="field"><label for="f-{{ id or name }}">{{ label }}{% if hint %} <span class="hint">{{ hint }}</span>{% endif %}</label>
+<input id="f-{{ id or name }}" name="{{ name }}" type="{{ type }}" value="{{ value or '' }}" maxlength="500"{% if prefilled %} data-was{% endif %}></div>
+{% endmacro %}
+
+{% set back = "/book/" ~ book.slug if book else "/reviewer/" ~ person.slug if person else "/" %}
+<main class="container suggest">
+    <nav class="breadcrumb"><a href="/">Home</a>{% if book or person %} &rsaquo; <a href="{{ back }}">{{ "Book" if book else "Reviewer" }}</a>{% endif %} &rsaquo; {{ heading }}</nav>
+    <h1 class="page-title">{{ heading }}</h1>
+    {% if book %}<p class="page-stats"><em>{{ book.title }}</em>{% if book.author_last %} by {{ book.author_first }} {{ book.author_last }}{% endif %}</p>
+    {% elif person %}<p class="page-stats">Reviews by {{ person.name }}</p>{% endif %}
+    <noscript><p>This form needs JavaScript. You can also <a href="mailto:mzwolinski@sandiego.edu?subject=PhilReviews%20correction">send an email</a>.</p></noscript>
+
+    <form id="suggest-form" novalidate>
+        <input type="hidden" name="page" value="{{ back }}">
+    {% if form == "review" %}
+        <input type="hidden" name="kind" value="add">
+        {{ box("link", "Link or DOI of the review") }}
+        <p class="hint">With a DOI, that is usually all we need. Otherwise, please fill in what you can.</p>
+        {{ box("book_title", "Book title", book.title if book) }}
+        <div class="pair">{{ box("book_author_first_name", "Book author: first name", book.author_first if book) }}{{ box("book_author_last_name", "Last name", book.author_last if book) }}</div>
+        <div class="pair">{{ box("reviewer_first_name", "Reviewer: first name") }}{{ box("reviewer_last_name", "Last name") }}</div>
+        <div class="pair">{{ box("publication_source", "Journal or website") }}{{ box("publication_date", "Date", hint="year is enough") }}</div>
+    {% else %}
+        <div class="field"><label for="f-entry">Which entry?</label>
+        <select id="f-entry" name="entry">
+            <option value="">{{ "The book itself" if book else "This page as a whole" }}</option>
+            {% for e in entries %}<option value="{{ e.id }}" data-first="{{ e.first }}" data-last="{{ e.last }}" data-date="{{ e.date }}">{{ "Review by " if book }}{{ e.label }}</option>
+            {% endfor %}
+        </select></div>
+        <fieldset><legend>What&rsquo;s wrong?</legend>
+        {% for code, label in kinds if book or code != "same_book" %}
+            <label class="choice"{% if code in ("link", "not_review", "open_copy") or (person and code == "details") %} data-needs="entry"{% endif %}><input type="radio" name="kind" value="{{ code }}"> {{ label }}</label>
+        {% endfor %}
+        </fieldset>
+        <p id="which-review" class="ask" role="status" hidden>Please choose the review under &ldquo;Which entry?&rdquo; above.</p>
+        {% if book %}
+        <div data-kinds="details" data-target="book">
+            {{ box("book_title", "Title", book.title, prefilled=true) }}
+            <div class="pair">{{ box("book_author_first_name", "Author: first name", book.author_first, prefilled=true) }}{{ box("book_author_last_name", "Last name", book.author_last, prefilled=true) }}</div>
+        </div>
+        <div data-kinds="same_book">
+            {{ box("other_book", "The other entry", hint="its title, or its address on PhilReviews") }}
+            <fieldset><legend>How are they related?</legend>
+            <label class="choice"><input type="radio" name="relation" value="same" checked> The same edition, listed twice</label>
+            <label class="choice"><input type="radio" name="relation" value="translation"> One is a translation of the other</label></fieldset>
+        </div>
+        {% endif %}
+        <div data-kinds="details" data-target="entry">
+            <div class="pair">{{ box("reviewer_first_name", "Reviewer: first name", prefilled=true) }}{{ box("reviewer_last_name", "Last name", prefilled=true) }}</div>
+            {{ box("publication_date", "Date", hint="year, or year-month-day", prefilled=true) }}
+        </div>
+        <div data-kinds="link">{{ box("link", "The right link", hint="or DOI") }}</div>
+        <div data-kinds="open_copy">{{ box("link", "Link to the free copy", id="copy", hint="please send only copies the author or publisher has made public") }}</div>
+    {% endif %}
+        <div class="field"><label for="f-comment">{{ "Anything else?" if form == "review" else "Tell us more" }} <span class="hint">optional if the boxes above say it all</span></label>
+        <textarea id="f-comment" name="comment" rows="3" maxlength="2000"></textarea></div>
+        {% if form != "review" %}{{ box("source", "Where can we check this?", hint="a link, optional") }}{% endif %}
+        {{ box("email", "Your email", type="email", hint="optional, only used if we have a question about this") }}
+        <div class="hp-field" aria-hidden="true"><label>Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+        <button type="submit">Send</button>
+    </form>
+    <p id="suggest-message" role="status" tabindex="-1"></p>
+    <p id="suggest-back" hidden><a href="{{ back }}">Back to {{ "the book" if book else "the reviewer" if person else "the search page" }}</a></p>
+</main>
+
+{% include 'footer.html' %}
+
+{% include 'theme_toggle.html' %}
+<script src="{{ url_for('static', filename='suggest.js', v='suggest2') }}"></script>
+</body>
+</html>

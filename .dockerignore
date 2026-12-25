@@ -17,3 +17,4 @@ static/**
 !static/logo.svg
 !static/og-image.png
 !static/style.css
+!static/suggest.js

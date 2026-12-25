@@ -18,7 +18,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='editions1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='suggest1') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
     <script type="application/ld+json">{{ jsonld | safe }}</script>
 </head>
@@ -50,7 +50,8 @@
         {% if open_count %}
         <label id="open-only" hidden><input type="checkbox"> Show known open-access reviews ({{ open_count }})</label>
         {% endif %}
-        <a href="mailto:mzwolinski@sandiego.edu?subject={{ ('PhilReviews correction: ' ~ book.title) | url_encode }}&amp;body={{ (BASE_URL ~ '/book/' ~ book.slug) | url_encode }}%0A%0A">Report a correction or missing review</a>
+        <a href="/suggest?book={{ book.slug }}" rel="nofollow">Suggest a correction</a>
+        <a href="/add-review?book={{ book.slug }}" rel="nofollow">Add a missing review</a>
         <div id="alert-holder"></div>
     </div>
 

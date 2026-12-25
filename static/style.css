@@ -1709,3 +1709,18 @@ th[data-sort] button { color: inherit; text-align: left; font: inherit; width: 1
   .coverage nav.chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 0.45rem; }
   .coverage nav.chips a { white-space: nowrap; padding: 0.4rem 0.7rem; }
 }
+
+/* Corrections and missing reviews (/suggest, /add-review) */
+.suggest { max-width: 42rem; padding-bottom: 2rem; }
+.suggest fieldset { border: 0; margin: 0 0 1.1rem; padding: 0; min-width: 0; }
+.suggest legend, .suggest .field > label { display: block; font-size: 0.9rem; font-weight: 600; margin: 0 0 0.35rem; padding: 0; }
+.suggest .field { margin: 0 0 1rem; }
+.suggest .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.8rem; }
+.suggest .choice { display: flex; gap: 0.5rem; align-items: baseline; padding: 0.25rem 0; cursor: pointer; }
+.suggest input:not([type=radio]), .suggest select, .suggest textarea { box-sizing: border-box; width: 100%; padding: 0.5rem 0.6rem; font: 1rem var(--ui); color: var(--ink-2); background: var(--surface); border: 1px solid var(--line-cool-2); border-radius: 3px; }
+.suggest .hint { font-weight: 400; color: var(--ink-4); font-size: 0.85rem; }
+.suggest button { background: var(--brand); color: var(--surface); border: 0; border-radius: 3px; padding: 0.6rem 1.2rem; font: 600 1rem var(--ui); cursor: pointer; }
+.suggest button:disabled { opacity: 0.6; }
+.suggest .ask { margin: -0.4rem 0 1rem; font-weight: 600; color: var(--accent); }
+.suggest [hidden] { display: none; }
+@media (max-width: 480px) { .suggest .pair { grid-template-columns: 1fr; } }

@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Public+Sans:wght@400;600;700&family=Sometype+Mono:wght@400&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='editions1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='suggest1') }}">
     <script data-goatcounter="https://philreviews.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </head>
 <body>
@@ -36,7 +36,7 @@
     <p class="page-stats">{{ counts }}{% if years %} &middot; {{ years }}{% endif %}</p>
     {% if also %}<p class="muted">Also printed as {{ also | join("; ") }}</p>{% endif %}
 
-    <p class="name-note{% if person.shared %} caution{% endif %}">{% if person.shared %}<strong>This name may belong to more than one person.</strong> {% endif %}This page gathers reviews by the name printed on them, and different people can share a name. <a href="mailto:mzwolinski@sandiego.edu?subject={{ ('PhilReviews reviewer page: ' ~ name) | url_encode }}&amp;body={{ (BASE_URL ~ '/reviewer/' ~ person.slug) | url_encode }}%0A%0A">Report a mistake</a> or see <a href="/about#reviewers">how we handle names</a>.</p>
+    <p class="name-note{% if person.shared %} caution{% endif %}">{% if person.shared %}<strong>This name may belong to more than one person.</strong> {% endif %}This page gathers reviews by the name printed on them, and different people can share a name. <a href="/suggest?reviewer={{ person.slug }}" rel="nofollow">Report a mistake</a> or see <a href="/about#reviewers">how we handle names</a>.</p>
 
     {% if similar %}
     <p class="similar">Listed separately: {% for p in similar[:12] %}<a href="/reviewer/{{ p.slug }}">{{ p.name }}</a> ({{ p.reviews + p.contributions }}){{ ", " if not loop.last }}{% endfor %}{% if similar | length > 12 %} and {{ similar | length - 12 }} more{% endif %}</p>

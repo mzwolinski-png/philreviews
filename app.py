@@ -841,6 +841,106 @@ def unfollow():
     abort(404)
 
 
+# --- Corrections and missing reviews from readers ---
+# Saved beside the subscriptions and collected by the laptop's review app
+# (scripts/submissions.py). Nothing sent here is published without a decision.
+SUGGESTION_KINDS = [
+    ("details", "Title, author, reviewer or date"), ("link", "Broken or wrong link"), ("not_review", "Not a review"),
+    ("same_book", "Same book as another entry, or a translation of it"), ("open_copy", "A free copy is available"),
+    ("people", "Credited to the wrong person, or two people combined"), ("other", "Something else")]
+_SUGGESTION_FIELDS = ("book_title", "book_author_first_name", "book_author_last_name", "reviewer_first_name",
+                      "reviewer_last_name", "publication_source", "publication_date", "link", "other_book", "relation",
+                      "source", "comment")
+_DOI = re.compile(r"\b(10\.\d{4,9}/[^\s\"<>?#]+)", re.I)
+
+
+def _entry_option(r, item):
+    who = " ".join(filter(None, (r["reviewer_first_name"], r["reviewer_last_name"]))) or "Reviewer not recorded"
+    return {"id": r["id"], "first": r["reviewer_first_name"] or "", "last": r["reviewer_last_name"] or "",
+            "date": r["publication_date"] or "", "title": r["book_title"] or "",
+            "label": f"{who}, {r['publication_source'] or ''}" + (f", {item['date_label']}" if item["date_label"] else "")}
+
+
+@app.route("/suggest")
+def suggest():
+    """The correction form for one book or reviewer page."""
+    book = person = None
+    if request.args.get("book"):
+        slug = request.args["book"]
+        book = db.get_book(db.get_book_redirect(slug) or slug)
+    elif request.args.get("reviewer"):
+        person = db.get_person(request.args["reviewer"])
+    data = book or person
+    if not data or "moved" in data:
+        abort(404)
+    rows = data["reviews"]
+    entries = [_entry_option(r, i) for r, i in zip(rows, normalize_rows(rows))]
+    if person:
+        for e in entries:
+            e["label"] = f"{e['title']} ({e['label'].split(', ', 1)[1]})"
+    return render_template("suggest.html", form="correction", kinds=SUGGESTION_KINDS, entries=entries,
+                           book=book["book"] if book else None, person=person["person"] if person else None)
+
+
+@app.route("/add-review")
+def add_review():
+    data = db.get_book(request.args.get("book", ""))
+    return render_template("suggest.html", form="review", book=data["book"] if data else None, person=None)
+
+
+@app.route("/suggest", methods=["POST"])
+def submit_suggestion():
+    form = request.form
+    bot = _looks_automated(form)
+    if bot:
+        app.logger.info("suggestion rejected (%s)", bot)
+        return jsonify(error="Please reload the page and try again."), 400
+    kind = form.get("kind", "")
+    if kind != "add" and kind not in dict(SUGGESTION_KINDS):
+        return jsonify(error="Please choose what is wrong."), 400
+    email = (form.get("email") or "").strip().lower()
+    if email and not _valid_email(email):
+        return jsonify(error="That email address doesn’t look right. You can also leave it empty."), 400
+    content = {}
+    for name in _SUGGESTION_FIELDS:
+        value = " ".join((form.get(name) or "").split())
+        if len(value) > (2000 if name == "comment" else 500):
+            return jsonify(error="One of the answers is too long."), 400
+        if value:
+            content[name] = value
+    link = content.get("link", "")
+    doi = _DOI.search(link)
+    doi = doi.group(1).rstrip(".,;)").lower() if doi else ""
+    if doi and not link.lower().startswith("http"):
+        link = content["link"] = "https://doi.org/" + doi
+    for name in ("link", "source"):
+        if content.get(name) and not re.match(r"https?://[^\s/]+\.[^\s/]+", content[name], re.I):
+            return jsonify(error="Links should start with https://" + (" (a DOI is fine too)." if name == "link" else ".")), 400
+    if kind in ("add", "link", "open_copy") and not link:
+        return jsonify(error="Please give the link" + (" or DOI of the review." if kind == "add" else ".")), 400
+    needed = {"same_book": "other_book", "people": "comment", "other": "comment"}.get(kind)
+    if needed and not content.get(needed):
+        return jsonify(error="Please say which other entry it is." if needed == "other_book" else "Please tell us what is wrong."), 400
+    review_id = form.get("entry", "")
+    review_id = int(review_id) if review_id.isdigit() and len(review_id) < 12 else None
+    if kind in ("link", "not_review", "open_copy") and not review_id:
+        return jsonify(error="Please choose which review you mean."), 400
+    if kind == "details" and not any(content.get(n) for n in _SUGGESTION_FIELDS[:-1]) and not content.get("comment"):
+        return jsonify(error="Please make the correction in the boxes, or describe it."), 400
+
+    if not _rate_limiter.allow(f"sug_ip:{_client_ip()}", 10, 3600) or not _rate_limiter.allow(f"sug_day:{_client_ip()}", 30, 86400):
+        return jsonify(error="That’s a lot of suggestions at once. Please try again later."), 429
+    if kind == "add":
+        known = db.find_listed(doi, link)
+        if known:
+            slug = db.book_slug_of(known["book_key"])
+            return jsonify(ok=True, message="Good news: we already list that review.", known=f"/book/{slug}" if slug else "")
+    where = (form.get("page") or "")[:300]
+    if not db.add_submission(kind, content, review_id, where, email):
+        return jsonify(error="We’ve had too many suggestions today. Please try again tomorrow."), 429
+    return jsonify(ok=True, message="Thank you. Every suggestion is checked by a person before anything changes on the site.")
+
+
 # --- SEO pages ---
 
 def journal_coverage(held):
@@ -1177,7 +1277,7 @@ def subfields_index():
 
 @app.route("/robots.txt")
 def robots_txt():
-    resp = make_response("User-agent: *\nAllow: /\n\nSitemap: https://philreviews.org/sitemap.xml\n")
+    resp = make_response("User-agent: *\nDisallow: /suggest\nDisallow: /add-review\nAllow: /\n\nSitemap: https://philreviews.org/sitemap.xml\n")
     resp.headers["Content-Type"] = "text/plain"
     return resp
 
