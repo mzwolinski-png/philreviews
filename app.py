@@ -335,6 +335,7 @@ EDITION_LANGUAGES = {
     "nl": "Dutch", "la": "Latin", "pl": "Polish", "cs": "Czech", "sk": "Slovak", "hr": "Croatian",
     "lt": "Lithuanian", "ru": "Russian", "sv": "Swedish", "da": "Danish", "no": "Norwegian",
     "fi": "Finnish", "hu": "Hungarian", "ca": "Catalan", "ja": "Japanese", "zh": "Chinese",
+    "he": "Hebrew", "gl": "Galician", "bg": "Bulgarian", "sh": "Serbo-Croatian",
 }
 
 
