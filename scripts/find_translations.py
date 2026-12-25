@@ -292,6 +292,7 @@ def join(p):
     for e in [e for w in old[1:] for e in w["editions"]] + p["editions"]:
         if key(e) not in {key(x) for x in work["editions"]}:
             work["editions"].append(e)
+            work["decided"] = time.strftime("%Y-%m-%d")  # the page changes today, and the sitemap says so
     listed["works"] = [w for w in listed["works"] if not any(w is o for o in old[1:])] + ([] if old else [work])
     _save(listed)
 

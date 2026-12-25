@@ -23165,24 +23165,6 @@
   {
    "editions": [
     {
-     "title": "ImmanuelKant",
-     "author": "Höffe",
-     "language": "en"
-    },
-    {
-     "title": "Immanuel Kant",
-     "author": "Höffe",
-     "language": "de"
-    }
-   ],
-   "original": "Immanuel Kant (German)",
-   "basis": "probable",
-   "evidence": "Library of Congress: “Immanuel Kant” translates “Immanuel Kant.”; Library of Congress: “Immanuel Kant : Schriften zur Geschichtsphilosophie” translates “This Yale-originated record is shareable under Creative Commons license CC0.”; Library of Congress: “Immanuel Kant, Schriften zur Geschichtsphilosophie” translates “Contributions originally presented at a symposium held February 2011 in Tübingen.”; Same author, matching title; no library names the original",
-   "decided": "2026-12-25"
-  },
-  {
-   "editions": [
-    {
      "title": "La philosophie médiévale",
      "author": "Libera",
      "language": "fr"
