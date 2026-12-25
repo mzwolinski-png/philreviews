@@ -330,6 +330,7 @@ def reviewer_parts(printed, links):
 
 #: Languages a reviewed edition can be in; translations.json uses these codes.
 EDITION_LANGUAGES = {
+    "tr": "Turkish", "ro": "Romanian", "sl": "Slovenian", "sr": "Serbian", "el": "Greek",
     "en": "English", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian", "pt": "Portuguese",
     "nl": "Dutch", "la": "Latin", "pl": "Polish", "cs": "Czech", "sk": "Slovak", "hr": "Croatian",
     "lt": "Lithuanian", "ru": "Russian", "sv": "Swedish", "da": "Danish", "no": "Norwegian",
