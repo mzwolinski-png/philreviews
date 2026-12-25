@@ -1545,7 +1545,8 @@ def get_books_for_sitemap(min_reviews: int = 1, limit: int = 0, offset: int = 0)
     """Slugs for the sitemap, most-reviewed first so crawl budget lands well."""
     conn = _get_read_conn()
     conn.row_factory = sqlite3.Row
-    sql = ("SELECT slug, review_count, last_year FROM books WHERE review_count >= ? "
+    dated = "changed" in [c[1] for c in conn.execute("PRAGMA table_info(books)")]
+    sql = (f"SELECT slug, review_count, last_year, {'changed' if dated else 'NULL AS changed'} FROM books WHERE review_count >= ? "
            "ORDER BY review_count DESC, slug")
     params = [min_reviews]
     if limit:
@@ -1979,6 +1980,7 @@ def similar_people(slug, names):
 def people_for_sitemap(min_reviews=3):
     try:
         return [tuple(r) for r in _get_read_conn().execute(
-            "SELECT slug, last_year FROM people WHERE reviews + contributions >= ? ORDER BY slug", (min_reviews,))]
+            "SELECT p.slug, max(substr(r.created_at, 1, 10)) FROM people p JOIN person_reviews x ON x.page = p.slug "
+            "JOIN reviews r ON r.id = x.review_id WHERE p.reviews + p.contributions >= ? GROUP BY p.slug ORDER BY p.slug", (min_reviews,))]
     except sqlite3.OperationalError:
         return []

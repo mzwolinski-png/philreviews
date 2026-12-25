@@ -112,6 +112,12 @@ def load_translations(path=None):
     return works
 
 
+def joined_on():
+    """The day each edition was joined to its translations: its page changed then without a new review."""
+    with open(TRANSLATIONS, encoding="utf-8") as f:
+        return {book_key(e["title"], e["author"]): w.get("decided", "") for w in json.load(f)["works"] for e in w["editions"]}
+
+
 def work_keys(works, present):
     """Edition key -> work key, for works with at least two editions in the index."""
     out = {}
@@ -161,6 +167,8 @@ def rebuild(verbose=False, *, snapshot=None):
         conn.executescript(_SCHEMA)
         if "contribution_count" not in [r[1] for r in conn.execute("PRAGMA table_info(books)")]:
             conn.execute("ALTER TABLE books ADD COLUMN contribution_count INTEGER NOT NULL DEFAULT 0")
+        if "changed" not in [r[1] for r in conn.execute("PRAGMA table_info(books)")]:
+            conn.execute("ALTER TABLE books ADD COLUMN changed TEXT")   # the day, for the sitemap
         conn.execute("BEGIN IMMEDIATE")
         stats = _rebuild(conn, verbose)
         stats.update(build_people.rebuild(conn))
@@ -213,14 +221,14 @@ def _rebuild(conn, verbose):
     for name in ("book_key", "edition_key"):
         if name not in cols:
             conn.execute(f"ALTER TABLE reviews ADD COLUMN {name} TEXT")
-    works = load_translations()
+    works, joins = load_translations(), joined_on()
     listed = {k: lang for work in works for k, lang in work.items()}
     # The page each edition had, or would get back.
     own_slug = dict(conn.execute("SELECT edition_key, slug FROM editions WHERE slug IS NOT NULL"))
     updates = []
     groups, editions = {}, {}
     entries = conn.execute("""SELECT id, book_key, edition_key, book_title t, book_author_first_name f,
-                                    book_author_last_name l, publication_date d,
+                                    book_author_last_name l, publication_date d, substr(created_at, 1, 10) added,
                                     CASE WHEN entry_type='symposium' THEN symposium_group END s
                              FROM reviews""").fetchall()
     own_keys = [None if (r["l"] or "").strip().lower() in role_words else book_key(r["t"], r["l"])
@@ -237,6 +245,7 @@ def _rebuild(conn, verbose):
         title, _ = db.split_symposium_label(r["t"])
         year = (r["d"] or "")[:4]
         old_key = r["book_key"]
+        added = max(r["added"] or "", joins.get(own, "") if edition else "")
         if edition:
             e = editions.setdefault(edition, {"title": title, "n": 0})
             e["n"] += 1
@@ -244,11 +253,12 @@ def _rebuild(conn, verbose):
                 e["title"] = title
         if g is None:
             g = groups[key] = {"title": title, "f": r["f"] or "", "l": r["l"] or "", "main": own == key,
-                               "n": 1, "lo": year, "hi": year, "old": {}, "sym": {}}
+                               "n": 1, "lo": year, "hi": year, "old": {}, "sym": {}, "changed": added}
             g["old"][old_key] = 1
         else:
             g["old"][old_key] = g["old"].get(old_key, 0) + 1
             g["n"] += 1
+            g["changed"] = max(g["changed"], added)
             # keep the longest title seen — usually the one with its subtitle
             # -- of the edition that names the page, if there are several
             if (own == key, len(title)) > (g["main"], len(g["title"])):
@@ -283,7 +293,7 @@ def _rebuild(conn, verbose):
         redirects += [(old, slug) for old in prior[1:]]
         rows.append((key, slug, g["title"], g["f"], g["l"], g["n"],
                      # One contribution alone is listed with the reviews, as on the book page.
-                     sum(n for n in g["sym"].values() if n > 1), g["lo"], g["hi"]))
+                     sum(n for n in g["sym"].values() if n > 1), g["lo"], g["hi"], g["changed"]))
 
     # Stamp the key onto each review: the page must be one indexed lookup,
     # not a scan and re-normalise of 227k rows per request.
@@ -302,8 +312,8 @@ def _rebuild(conn, verbose):
                      [(o, n) for o, n in redirects if o not in live])
     conn.execute("DELETE FROM books")
     conn.executemany("""INSERT INTO books
-        (book_key, slug, title, author_first, author_last, review_count, contribution_count, first_year, last_year)
-        VALUES (?,?,?,?,?,?,?,?,?)""", rows)
+        (book_key, slug, title, author_first, author_last, review_count, contribution_count, first_year, last_year, changed)
+        VALUES (?,?,?,?,?,?,?,?,?,?)""", rows)
     # A redirect never shadows a live page or points at one that's gone
     conn.execute("DELETE FROM book_slug_redirects WHERE old_slug IN (SELECT slug FROM books)"
                  " OR new_slug NOT IN (SELECT slug FROM books)")

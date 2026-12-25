@@ -67,6 +67,15 @@ class Translations(unittest.TestCase):
         r = self.c.get(f"/book/{self.de}")
         self.assertEqual((r.status_code, r.headers["Location"]), (301, f"/book/{self.en}#edition-de"))
 
+    def test_the_sitemap_says_when_a_page_last_changed(self):
+        day = lambda: self.c.get("/sitemap-books-1.xml").get_data(as_text=True).split(f"/book/{self.en}</loc>")[1].split("<changefreq>")[0]
+        with closing(db._connect()) as conn, conn:
+            conn.execute("UPDATE reviews SET created_at='2026-01-02 03:04:05' WHERE book_author_last_name='Nguyen'")
+        self.build(NONE)
+        self.assertEqual(day(), "<lastmod>2026-01-02</lastmod>")
+        self.build({"works": [{**WORK["works"][0], "decided": "2026-02-03"}], "separate": []})
+        self.assertEqual(day(), "<lastmod>2026-02-03</lastmod>")
+
     def test_a_journal_counts_once_for_the_work(self):
         books = [b for b in db.most_reviewed("2026-01-01", "2026-12-31") if b["author_last"] == "Nguyen"]
         self.assertEqual([(b["title"], b["outlets"]) for b in books], [("The Score: How to Stop", 3)])

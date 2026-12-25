@@ -1255,10 +1255,15 @@ def reviewer_page(slug):
 REVIEWER_SITEMAP_MIN = 3
 
 
+def _lastmod(day):
+    """The day a page last gained something, so a crawler knows which to visit again."""
+    return f"<lastmod>{day}</lastmod>" if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or "") else ""
+
+
 @app.route("/sitemap-reviewers.xml")
 def sitemap_reviewers():
-    urls = "".join(f"<url><loc>{BASE_URL}/reviewer/{quote(slug)}</loc><priority>0.5</priority></url>"
-                   for slug, _ in db.people_for_sitemap(REVIEWER_SITEMAP_MIN))
+    urls = "".join(f"<url><loc>{BASE_URL}/reviewer/{quote(slug)}</loc>{_lastmod(day)}<priority>0.5</priority></url>"
+                   for slug, day in db.people_for_sitemap(REVIEWER_SITEMAP_MIN))
     resp = make_response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
                          + urls + "</urlset>")
     resp.headers["Content-Type"] = "application/xml"
@@ -1328,7 +1333,7 @@ def sitemap_books(part):
     for r in rows:
         # a book reviewed many times is a better landing page than a singleton
         priority = "0.7" if r["review_count"] >= 3 else "0.6"
-        xml.append(f'<url><loc>{BASE_URL}/book/{escape(r["slug"])}</loc>'
+        xml.append(f'<url><loc>{BASE_URL}/book/{escape(r["slug"])}</loc>{_lastmod(r["changed"])}'
                    f'<changefreq>monthly</changefreq><priority>{priority}</priority></url>')
     xml.append('</urlset>')
     resp = make_response("\n".join(xml))
