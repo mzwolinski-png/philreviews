@@ -54,6 +54,21 @@ class Names(unittest.TestCase):
         self.assertEqual(P(("José", "Pérez", "A", ""), ("Jose", "Perez", "B", "")), [0, 0])
 
 
+class OwnPiece(unittest.TestCase):
+    def own(self, title, author, signed):
+        row = dict(book_title=title, book_author_first_name=author[0], book_author_last_name=author[1])
+        return [build_people.own_piece(row, n) for n in people.reviewers(*signed)]
+
+    def test_a_reply_is_ones_own_only_if_one_wrote_the_book(self):
+        # Wanjiru Njoya alone wrote the book; the reply was signed with David Gordon.
+        njoya = ("Wanjiru", "Njoya")
+        self.assertEqual(self.own("Economic Freedom [Author's Reply]", njoya, ("David Gordon and Wanjiru", "Njoya")), [False, True])
+        self.assertEqual(self.own("Economic Freedom", njoya, njoya), [False])
+        self.assertEqual(self.own("Epistemic Justification [Author's Reply]", ("Laurence Bon Jour and Ernest", "Sosa"), ("Laurence", "Bonjour")), [True])
+        self.assertEqual(self.own("Games: Agency as Art [Précis]", ("C.", "Thi Nguyen"), ("C Thi", "Nguyen")), [True])
+        self.assertEqual(self.own("A Book [Précis]", ("", ""), ("Ann", "Lee")), [True])
+
+
 class Pages(unittest.TestCase):
     def add(self, first, last, title, day, journal="Mind", **extra):
         db.insert_review(dict(dict(book_title=title, book_author_first_name="Ann", book_author_last_name="Writer",
@@ -75,7 +90,8 @@ class Pages(unittest.TestCase):
         for year in (1905, 1906, 1990, 1991):
             self.add("Old", "Name", f"Year {year}", f"{year}-05-01")
         for label in ("Précis", "Author's Reply"):
-            self.add("Ann", "Author", f"Mine [{label}]", "2001-01-01", entry_type="symposium", symposium_group="g")
+            self.add("Ann", "Author", f"Mine [{label}]", "2001-01-01", entry_type="symposium", symposium_group="g",
+                     book_author_last_name="Author")
         self.add("One", "Only", "Single", "2001-01-01")
         self.rebuild()
 

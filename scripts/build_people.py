@@ -52,10 +52,17 @@ CREATE INDEX idx_person_reviews_review ON person_reviews(review_id);
 """
 
 
-def own_piece(row):
-    """A précis or a reply to critics: written about one's own book."""
-    role = db.split_symposium_label(row["book_title"])[1]
-    return role.startswith(("Pr", "Author"))
+def own_piece(row, name):
+    """A précis or a reply to critics, signed by an author of the book.
+
+    A reply can have a second signature: David Gordon co-wrote the reply about
+    Wanjiru Njoya's book, which is hers alone. So the surname must be among the
+    book's authors, spaces aside ("Bon Jour"), unless no author is recorded.
+    """
+    if not db.split_symposium_label(row["book_title"])[1].startswith(("Pr", "Author")):
+        return False
+    authors = people.fold(f'{row["book_author_first_name"] or ""} {row["book_author_last_name"] or ""}').replace(" ", "")
+    return not authors or people.fold(name.last).replace(" ", "") in authors
 
 
 def _form(name, label=""):
@@ -93,6 +100,7 @@ def rebuild(conn=None):
 
     entries = []   # (Name, label, row, position)
     for row in conn.execute("""SELECT id, reviewer_first_name, reviewer_last_name, book_title, entry_type,
+                                      book_author_first_name, book_author_last_name,
                                       symposium_group, publication_date, publication_source,
                                       lower(doi) AS doi FROM reviews
                                WHERE coalesce(reviewer_last_name, '') != ''"""):
@@ -152,7 +160,7 @@ def rebuild(conn=None):
     taken, fresh = set(slugs.values()), []
     people_rows, name_rows, review_rows = [], [], []
     for key, members in sorted(pages.items(), key=lambda p: (-len(p[1]), str(p[0]))):
-        others = [e for e in members if not own_piece(e[2])]
+        others = [e for e in members if not own_piece(e[2], e[0])]
         if key in hidden or len({e[2]["id"] for e in others}) < MIN_REVIEWS:
             continue
         forms = collections.defaultdict(collections.Counter)
@@ -175,7 +183,7 @@ def rebuild(conn=None):
         for name, _, row, i in members:
             if row["id"] not in seen:
                 seen.add(row["id"])
-                review_rows.append((page, row["id"], i, name.shown, int(own_piece(row))))
+                review_rows.append((page, row["id"], i, name.shown, int(own_piece(row, name))))
     conn.executemany("INSERT INTO person_slugs VALUES (?,?)", fresh)
     conn.executemany("INSERT INTO people VALUES (?,?,?,?,?,?,?,?)", people_rows)
     conn.executemany("INSERT INTO person_names VALUES (?,?,?,?,?,?)", name_rows)
